@@ -1,0 +1,7 @@
+// Fill these in from Supabase: Project Settings -> API.
+// The anon / publishable key is meant to be public (the database is locked down by
+// supabase/schema.sql). NEVER put the service_role / secret key here.
+window.SECRET_SANTA_CONFIG = {
+  supabaseUrl: "https://YOUR-PROJECT.supabase.co",
+  supabaseAnonKey: "YOUR-ANON-OR-PUBLISHABLE-KEY",
+};

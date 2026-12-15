@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Secret Santa</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1><span aria-hidden="true">🎅</span> Secret Santa</h1>
+        <p>Create a group or join one with its code. When signups close, everyone gets an email
+          telling them who they are buying a gift for.</p>
+      </header>
+
+      <div id="setup-warning" class="notice error" hidden>
+        This site isn't connected to a database yet. Fill in <code>site/config.js</code>
+        (see the README).
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="What would you like to do?">
+        <button type="button" role="tab" id="tab-join" aria-controls="panel-join"
+                aria-selected="true">Join a group</button>
+        <button type="button" role="tab" id="tab-create" aria-controls="panel-create"
+                aria-selected="false" tabindex="-1">Create a group</button>
+      </div>
+
+      <section id="panel-join" role="tabpanel" aria-labelledby="tab-join" class="card">
+        <form id="lookup-form" novalidate>
+          <label for="join-code">Group code</label>
+          <div class="row">
+            <input id="join-code" name="code" autocomplete="off" autocapitalize="none"
+                   spellcheck="false" required />
+            <button type="submit">Find group</button>
+          </div>
+        </form>
+
+        <div id="group-info" hidden>
+          <h2 id="group-name"></h2>
+          <dl>
+            <dt>Sign up until</dt><dd id="group-deadline"></dd>
+            <dt>Gifts presented on</dt><dd id="group-gift-date"></dd>
+            <dt>Already joined</dt><dd id="group-count"></dd>
+          </dl>
+          <form id="join-form" novalidate>
+            <label for="join-username">Your name</label>
+            <input id="join-username" name="username" maxlength="40" autocomplete="nickname"
+                   required />
+            <label for="join-email">Your email</label>
+            <input id="join-email" name="email" type="email" maxlength="254" autocomplete="email"
+                   required />
+            <p class="hint">Only used to email you who you're gifting. Other participants can't
+              see it.</p>
+            <button type="submit">Join group</button>
+          </form>
+        </div>
+        <p id="join-status" class="status" role="status"></p>
+      </section>
+
+      <section id="panel-create" role="tabpanel" aria-labelledby="tab-create" class="card" hidden>
+        <form id="create-form" novalidate>
+          <label for="create-name">Group name</label>
+          <input id="create-name" name="name" maxlength="80" placeholder="Office Secret Santa 2026"
+                 required />
+
+          <label for="create-code">Group code</label>
+          <div class="row">
+            <input id="create-code" name="code" minlength="6" maxlength="40" autocomplete="off"
+                   pattern="[A-Za-z0-9_\-]{6,40}"
+                   title="6 to 40 letters, digits, - or _"
+                   autocapitalize="none" spellcheck="false" required />
+            <button type="button" id="generate-code" class="secondary">Generate</button>
+          </div>
+          <p class="hint">6–40 letters, digits, "-" or "_". Share it only with the people you want
+            to invite.</p>
+
+          <label for="create-deadline">Everyone must sign up by</label>
+          <input id="create-deadline" name="deadline" type="date" required />
+          <p class="hint">Signup stays open all day (UTC). Names are drawn the morning after.</p>
+
+          <label for="create-gift-date">Gifts are presented on</label>
+          <input id="create-gift-date" name="giftDate" type="date" required />
+
+          <button type="submit">Create group</button>
+        </form>
+
+        <div id="create-result" class="notice ok" hidden>
+          <p><strong>Group created!</strong> Send this link to your colleagues:</p>
+          <div class="row">
+            <input id="share-link" readonly aria-label="Invite link" />
+            <button type="button" id="copy-link" class="secondary">Copy</button>
+          </div>
+          <p>Or tell them the code: <code id="result-code"></code></p>
+        </div>
+        <p id="create-status" class="status" role="status"></p>
+      </section>
+
+      <footer><p>Free and open source. Names are drawn automatically once signups close.</p></footer>
+    </main>
+
+    <script src="config.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
