@@ -13,6 +13,8 @@
 --   * That email goes out right after joining, from the send-confirmation Edge Function
 --     (supabase/functions). The draw job sends it too if the function didn't, a couple
 --     of minutes later, so a function that is down or not deployed only costs speed.
+--   * Everyone picks a language (Serbian or English) on the site when joining. It is
+--     stored with the signup and decides the language of every email they get.
 --   * The draw/email job uses the service key and the "service only" functions below.
 --
 -- Safe to run again on an existing database: it upgrades it in place.
@@ -65,6 +67,8 @@ create table if not exists public.participants (
   confirm_sent_at     timestamptz,  -- set once the confirmation email went out
   confirmed_at        timestamptz,  -- set when the link in that email was opened
   cancel_notified_at  timestamptz,  -- set once the "group cancelled" email went out
+  language            text not null default 'sr'
+                        check (language in ('sr', 'en')),  -- language of their emails
   created_at          timestamptz not null default now()
 );
 
@@ -75,6 +79,14 @@ alter table public.participants
   add column if not exists confirm_claimed_at timestamptz,
   add column if not exists confirm_sent_at timestamptz,
   add column if not exists confirmed_at timestamptz;
+
+-- Upgrade databases created before the language choice existed. People who joined
+-- before then used the English-only site, so their emails stay English; everyone who
+-- joins from now on defaults to Serbian unless they pick otherwise.
+alter table public.participants
+  add column if not exists language text not null default 'en'
+    check (language in ('sr', 'en'));
+alter table public.participants alter column language set default 'sr';
 
 create unique index if not exists participants_group_username_uq
   on public.participants (group_id, lower(username));
@@ -198,13 +210,16 @@ $$;
 
 -- Returns the new participant's id. It isn't a secret worth guarding (it never leaves
 -- the joiner's browser and only lets them ask for their own confirmation email once),
--- and it lets the browser tell send-confirmation which signup to mail. The return type
--- used to be void, so the old function has to go first.
+-- and it lets the browser tell send-confirmation which signup to mail. p_language is
+-- the language of their emails ('sr' or 'en'; anything else becomes 'sr'). The return
+-- type used to be void and the language was added later, so the old functions go first.
 drop function if exists public.join_group(text, text, text);
+drop function if exists public.join_group(text, text, text, text);
 create function public.join_group(
   p_code      text,
   p_username  text,
-  p_email     text
+  p_email     text,
+  p_language  text default 'sr'
 ) returns uuid
 language plpgsql
 security definer
@@ -214,6 +229,7 @@ declare
   v_group groups%rowtype;
   v_username text := btrim(coalesce(p_username, ''));
   v_email text := btrim(coalesce(p_email, ''));
+  v_language text := case when p_language = 'en' then 'en' else 'sr' end;
   v_today date := (now() at time zone 'utc')::date;
   v_id uuid;
 begin
@@ -232,8 +248,8 @@ begin
     raise exception 'Please enter a valid email address.';
   end if;
 
-  insert into participants (group_id, username, email)
-  values (v_group.id, v_username, v_email)
+  insert into participants (group_id, username, email, language)
+  values (v_group.id, v_username, v_email, v_language)
   returning id into v_id;
 
   return v_id;
@@ -282,12 +298,12 @@ $$;
 
 revoke execute on function public.create_group(text, text, date, date, numeric, text) from public;
 revoke execute on function public.get_group(text) from public;
-revoke execute on function public.join_group(text, text, text) from public;
+revoke execute on function public.join_group(text, text, text, text) from public;
 revoke execute on function public.confirm_participant(text) from public;
 grant execute on function public.create_group(text, text, date, date, numeric, text)
   to anon, authenticated;
 grant execute on function public.get_group(text) to anon, authenticated;
-grant execute on function public.join_group(text, text, text) to anon, authenticated;
+grant execute on function public.join_group(text, text, text, text) to anon, authenticated;
 grant execute on function public.confirm_participant(text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
@@ -367,11 +383,14 @@ $$;
 -- Returns nothing if the email already went out, the participant already confirmed,
 -- the group is no longer open, or someone else claimed it in the last 2 minutes.
 -- A claim that is never completed (the function died) expires, and the draw job then
--- sends the email instead (see pending_notifications).
-create or replace function public.claim_confirmation(p_participant_id uuid)
+-- sends the email instead (see pending_notifications). Also returns the language to
+-- write it in. The return type gained that column, so the old function has to go first.
+drop function if exists public.claim_confirmation(uuid);
+create function public.claim_confirmation(p_participant_id uuid)
 returns table (
   email          text,
-  confirm_token  text
+  confirm_token  text,
+  language       text
 )
 language sql
 security definer
@@ -387,11 +406,12 @@ as $$
      and p.confirm_sent_at is null
      and (p.confirm_claimed_at is null
           or p.confirm_claimed_at < now() - interval '2 minutes')
-  returning p.email, p.confirm_token;
+  returning p.email, p.confirm_token, p.language;
 $$;
 
 -- Emails still to be sent: confirmation, assignment and "group cancelled" mails.
--- The return type changed when confirmations were added, so replace it outright.
+-- Each row carries the language of the person it is for. The return type changed when
+-- confirmations and languages were added, so replace it outright.
 -- Confirmation mails wait 2 minutes after signup (or after the last claim) so the
 -- Edge Function gets to send them first and nobody receives two.
 drop function if exists public.pending_notifications();
@@ -405,14 +425,16 @@ returns table (
   gift_date      date,
   receiver_name  text,
   confirm_token  text,
-  budget         text
+  budget         text,
+  language       text
 )
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select 'confirm', p.id, p.email, p.username, g.name, g.gift_date, null, p.confirm_token, null
+  select 'confirm', p.id, p.email, p.username, g.name, g.gift_date, null, p.confirm_token, null,
+         p.language
   from participants p
   join groups g on g.id = p.group_id
   where g.status = 'open' and p.confirmed_at is null and p.confirm_sent_at is null
@@ -422,14 +444,16 @@ as $$
          g.name, g.gift_date, receiver.username, null,
          case when g.budget_amount is not null
               then trim_scale(g.budget_amount)::text || ' ' || g.budget_currency
-         end
+         end,
+         giver.language
   from assignments a
   join participants giver    on giver.id = a.giver_id
   join participants receiver on receiver.id = a.receiver_id
   join groups g              on g.id = giver.group_id
   where a.notified_at is null
   union all
-  select 'cancelled', p.id, p.email, p.username, g.name, g.gift_date, null, null, null
+  select 'cancelled', p.id, p.email, p.username, g.name, g.gift_date, null, null, null,
+         p.language
   from participants p
   join groups g on g.id = p.group_id
   where g.status = 'cancelled' and p.confirmed_at is not null

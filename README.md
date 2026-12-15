@@ -5,6 +5,7 @@ A tiny Secret Santa website for friends and colleagues, hosted for free.
 - **Create a group:** pick a name and a code, a signup deadline and the date the gifts are presented. You can also set an optional suggested budget (an amount and a currency, e.g. `20 EUR`); it is shown to people who look the group up and included in their match email.
 - **Join a group:** enter the code, your name and your email, then click the confirmation link that gets emailed to you.
 - **After the deadline** everyone gets an email telling them who they are buying a gift for.
+- **Language:** the site is in Serbian (Latin script) by default, with an SR / EN switch in the top-right corner. The language selected when someone joins is stored with their signup, and all their emails (confirmation, match, cancellation) are sent in it. It can't be changed afterwards.
 
 ## How it works
 
@@ -12,14 +13,14 @@ GitHub Pages can only serve static files, so three free services share the work:
 
 | Part | Where | What it does |
 |---|---|---|
-| Website | `site/` on GitHub Pages | Plain HTML/JS forms to create and join groups |
+| Website | `site/` on GitHub Pages | Plain HTML/JS forms to create and join groups, in Serbian or English |
 | Database | Supabase (free plan) | Stores groups and participants. `supabase/schema.sql` locks it down so the browser can only call four functions and can never read emails |
 | Confirmation email | `supabase/functions/send-confirmation`, an Edge Function | Emails the confirmation link right after someone joins |
 | Draw + email | `src/secret_santa/`, run every 15 minutes by GitHub Actions | Draws names for groups whose deadline has passed, sends the match emails over SMTP, and sends any confirmation links the function didn't |
 
 The deadline day is inclusive and uses **UTC**. Signups stay open all day, and the draw runs at 06:00 UTC the next morning. A group with fewer than 3 confirmed people is cancelled and its participants are told.
 
-**Email confirmation.** Joining only counts once the participant opens the link in a confirmation email. It is sent within seconds by a Supabase Edge Function; if that function is down or not deployed, the job below sends it within about 15 minutes instead. That email has fixed text: it never contains anything typed in by whoever signed the address up. People who never confirm aren't drawn and get no other email, so nobody can use the site to send mail to addresses they don't own. Confirming works until the draw at 06:00 UTC, so people who join late on the deadline day still have time.
+**Email confirmation.** Joining only counts once the participant opens the link in a confirmation email. It is sent within seconds by a Supabase Edge Function; if that function is down or not deployed, the job below sends it within about 15 minutes instead. That email has fixed text (in Serbian or English, per the participant's language): it never contains anything typed in by whoever signed the address up. People who never confirm aren't drawn and get no other email, so nobody can use the site to send mail to addresses they don't own. Confirming works until the draw at 06:00 UTC, so people who join late on the deadline day still have time.
 
 ## Setup (one time, about 15 minutes)
 
@@ -28,7 +29,7 @@ The deadline day is inclusive and uses **UTC**. Signups stay open all day, and t
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor**, paste in all of `supabase/schema.sql` and run it.
 
-   Already set up from an older version? Run the file again: it upgrades the database in place (for example, it adds the optional group budget). Do this before the new site goes live, or creating a group will fail. Participants who joined before confirmation existed will get a confirmation email and must confirm before the draw.
+   Already set up from an older version? Run the file again: it upgrades the database in place (for example, it adds the optional group budget). Do this before the new site goes live, or creating a group or joining one will fail (joining sends the chosen language, which needs the new `join_group`). People who joined before the language choice existed keep getting English emails. Participants who joined before confirmation existed will get a confirmation email and must confirm before the draw.
 3. Under **Project Settings → API** copy the **Project URL**, the **anon / publishable key** and the **service_role / secret key**.
 
 ### 2. Website config
@@ -59,7 +60,7 @@ If the *Deploy site* workflow ran before you switched Pages to GitHub Actions it
 
 ### 5. Instant confirmation emails (optional but recommended)
 
-Without this step confirmation emails still work, but they only arrive when the 15-minute job next runs. With it they arrive in seconds. Re-run `supabase/schema.sql` first (it adds what the function needs), then deploy the function from `supabase/functions/send-confirmation/index.ts` in either of these ways.
+Without this step confirmation emails still work, but they only arrive when the 15-minute job next runs. With it they arrive in seconds. Re-run `supabase/schema.sql` first (it adds what the function needs, including the participant's language), then deploy the function from `supabase/functions/send-confirmation/index.ts` in either of these ways.
 
 **Option A: the Supabase dashboard (nothing to install)**
 
@@ -122,6 +123,7 @@ python -m http.server -d site   # preview the site at http://localhost:8000
 
 ## Good to know
 
+- **Email texts:** they live in `src/secret_santa/mailer.py` (`TEXTS`), and the confirmation email is duplicated in `supabase/functions/send-confirmation/index.ts`. A test fails if the two drift apart, so change both together and redeploy the function. Site text lives in `site/i18n.js`.
 - **Privacy:** emails and who-drew-whom are only readable with the service key. The Actions logs of a public repo are public, so the job never logs names or addresses.
 - **The group code is the only thing protecting a group.** Use a hard-to-guess one (the *Generate* button does). There's no rate limiting on the free setup, so this is built for friendly groups, not for the open internet.
 - **Spam:** mail sent through a personal Gmail account can land in spam. Tell people to check.

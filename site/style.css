@@ -113,6 +113,31 @@ footer { margin-top: 2rem; font-size: .875rem; text-align: center; }
   .snow { display: none; }
 }
 
+/* Serbian / English switch in the top-right corner of the header. */
+.lang-toggle {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0;
+  margin: 0 0 .5rem;
+}
+.lang-toggle button {
+  padding: .25rem .7rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: .8125rem;
+  letter-spacing: .04em;
+}
+.lang-toggle button:first-child { border-radius: 999px 0 0 999px; }
+.lang-toggle button:last-child { border-radius: 0 999px 999px 0; border-left: 0; }
+.lang-toggle button:hover:not(:disabled) { background: var(--bg-glow); color: var(--text); }
+.lang-toggle button[aria-pressed="true"],
+.lang-toggle button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
 .tabs { display: flex; gap: .25rem; margin: 1.5rem 0 0; }
 .tabs button {
   flex: 1;

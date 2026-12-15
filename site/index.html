@@ -9,56 +9,64 @@
   <body>
     <div class="lights" aria-hidden="true"></div>
     <main>
+      <!-- The English text below is only a fallback: i18n.js replaces it with the chosen
+           language (Serbian by default). -->
       <header>
+        <div class="lang-toggle" role="group" aria-label="Jezik / Language">
+          <button type="button" data-lang="sr" lang="sr" aria-label="Srpski" aria-pressed="true">SR</button>
+          <button type="button" data-lang="en" lang="en" aria-label="English" aria-pressed="false">EN</button>
+        </div>
         <p class="tagline"><span aria-hidden="true">✨</span> Ho ho ho! <span aria-hidden="true">✨</span></p>
-        <h1><span aria-hidden="true">🎄</span> Secret Santa</h1>
-        <p>Create a group or join one with its code. When signups close, everyone gets an email
-          telling them who they are buying a gift for.</p>
+        <h1><span aria-hidden="true">🎄</span> <span data-i18n="title">Secret Santa</span></h1>
+        <p data-i18n="intro">Create a group or join one with its code. When signups close, everyone
+          gets an email telling them who they are buying a gift for.</p>
       </header>
 
       <div id="setup-warning" class="notice error" hidden>
-        This site isn't connected to a database yet. Fill in <code>site/config.js</code>
-        (see the README).
+        <span data-i18n="setup.before">This site isn't connected to a database yet. Fill in</span>
+        <code>site/config.js</code>
+        <span data-i18n="setup.after">(see the README).</span>
       </div>
 
       <p id="confirm-status" class="notice" role="status" hidden></p>
 
-      <div class="tabs" role="tablist" aria-label="What would you like to do?">
+      <div class="tabs" role="tablist" data-i18n-aria-label="tabs.label"
+           aria-label="What would you like to do?">
         <button type="button" role="tab" id="tab-join" aria-controls="panel-join"
-                aria-selected="true"><span aria-hidden="true">🎁</span> Join a group</button>
+                aria-selected="true"><span aria-hidden="true">🎁</span> <span data-i18n="tab.join">Join a group</span></button>
         <button type="button" role="tab" id="tab-create" aria-controls="panel-create"
-                aria-selected="false" tabindex="-1"><span aria-hidden="true">⭐</span> Create a group</button>
+                aria-selected="false" tabindex="-1"><span aria-hidden="true">⭐</span> <span data-i18n="tab.create">Create a group</span></button>
       </div>
 
       <section id="panel-join" role="tabpanel" aria-labelledby="tab-join" class="card">
         <form id="lookup-form" novalidate>
-          <label for="join-code">Group code</label>
+          <label for="join-code" data-i18n="join.code">Group code</label>
           <div class="row">
             <input id="join-code" name="code" autocomplete="off" autocapitalize="none"
                    spellcheck="false" required />
-            <button type="submit">Find group</button>
+            <button type="submit" data-i18n="join.find">Find group</button>
           </div>
         </form>
 
         <div id="group-info" hidden>
           <h2 id="group-name"></h2>
           <dl>
-            <dt>Sign up until</dt><dd id="group-deadline"></dd>
-            <dt>Gifts presented on</dt><dd id="group-gift-date"></dd>
-            <dt id="group-budget-label" hidden>Suggested budget</dt>
+            <dt data-i18n="group.deadline">Sign up until</dt><dd id="group-deadline"></dd>
+            <dt data-i18n="group.giftDate">Gifts presented on</dt><dd id="group-gift-date"></dd>
+            <dt id="group-budget-label" data-i18n="group.budget" hidden>Suggested budget</dt>
             <dd id="group-budget" hidden></dd>
-            <dt>Confirmed so far</dt><dd id="group-count"></dd>
+            <dt data-i18n="group.count">Confirmed so far</dt><dd id="group-count"></dd>
           </dl>
           <form id="join-form" novalidate>
-            <label for="join-username">Your name</label>
+            <label for="join-username" data-i18n="join.name">Your name</label>
             <input id="join-username" name="username" maxlength="40" autocomplete="nickname"
                    required />
-            <label for="join-email">Your email</label>
+            <label for="join-email" data-i18n="join.email">Your email</label>
             <input id="join-email" name="email" type="email" maxlength="254" autocomplete="email"
                    required />
-            <p class="hint">We'll email you a link to confirm it, then who you're gifting.
-              Other participants can't see it.</p>
-            <button type="submit"><span aria-hidden="true">🎁</span> Join group</button>
+            <p class="hint" data-i18n="join.hint">We'll email you a link to confirm it, then who
+              you're gifting. Other participants can't see it.</p>
+            <button type="submit"><span aria-hidden="true">🎁</span> <span data-i18n="join.submit">Join group</span></button>
           </form>
         </div>
         <p id="join-status" class="status" role="status"></p>
@@ -66,59 +74,68 @@
 
       <section id="panel-create" role="tabpanel" aria-labelledby="tab-create" class="card" hidden>
         <form id="create-form" novalidate>
-          <label for="create-name">Group name</label>
-          <input id="create-name" name="name" maxlength="80" placeholder="Office Secret Santa 2026"
-                 required />
+          <label for="create-name" data-i18n="create.name">Group name</label>
+          <input id="create-name" name="name" maxlength="80"
+                 data-i18n-placeholder="create.namePlaceholder"
+                 placeholder="Office Secret Santa 2026" required />
 
-          <label for="create-code">Group code</label>
+          <label for="create-code" data-i18n="create.code">Group code</label>
           <div class="row">
             <input id="create-code" name="code" minlength="6" maxlength="40" autocomplete="off"
                    pattern="[A-Za-z0-9_\-]{6,40}"
-                   title="6 to 40 letters, digits, - or _"
+                   data-i18n-title="create.codeTitle" title="6 to 40 letters, digits, - or _"
                    autocapitalize="none" spellcheck="false" required />
-            <button type="button" id="generate-code" class="secondary">Generate</button>
+            <button type="button" id="generate-code" class="secondary"
+                    data-i18n="create.generate">Generate</button>
           </div>
-          <p class="hint">6–40 letters, digits, "-" or "_". Share it only with the people you want
-            to invite.</p>
+          <p class="hint" data-i18n="create.codeHint">6–40 letters, digits, "-" or "_". Share it
+            only with the people you want to invite.</p>
 
-          <label for="create-deadline">Everyone must sign up by</label>
+          <label for="create-deadline" data-i18n="create.deadline">Everyone must sign up by</label>
           <input id="create-deadline" name="deadline" type="date" required />
-          <p class="hint">Signup stays open all day (UTC). Names are drawn at 06:00 UTC the
-            morning after.</p>
+          <p class="hint" data-i18n="create.deadlineHint">Signup stays open all day (UTC). Names
+            are drawn at 06:00 UTC the morning after.</p>
 
-          <label for="create-gift-date">Gifts are presented on</label>
+          <label for="create-gift-date" data-i18n="create.giftDate">Gifts are presented on</label>
           <input id="create-gift-date" name="giftDate" type="date" required />
 
-          <label for="create-budget-amount">Budget <span class="optional">(optional)</span></label>
+          <label for="create-budget-amount"><span data-i18n="create.budget">Budget</span>
+            <span class="optional" data-i18n="create.optional">(optional)</span></label>
           <div class="row">
             <input id="create-budget-amount" name="budgetAmount" type="number" inputmode="decimal"
                    min="0.01" max="99999999" step="0.01" placeholder="20"
                    aria-describedby="budget-hint" />
             <input id="create-budget-currency" name="budgetCurrency" maxlength="10"
                    placeholder="EUR" autocomplete="off" aria-label="Budget currency"
+                   data-i18n-aria-label="create.currencyLabel"
                    aria-describedby="budget-hint" class="currency" />
           </div>
-          <p id="budget-hint" class="hint">A suggested spend per gift. Fill in both the amount and
-            the currency, or leave both empty.</p>
+          <p id="budget-hint" class="hint" data-i18n="create.budgetHint">A suggested spend per
+            gift. Fill in both the amount and the currency, or leave both empty.</p>
 
-          <button type="submit"><span aria-hidden="true">🎄</span> Create group</button>
+          <button type="submit"><span aria-hidden="true">🎄</span> <span data-i18n="create.submit">Create group</span></button>
         </form>
 
         <div id="create-result" class="notice ok" hidden>
-          <p><strong>Group created!</strong> Send this link to your colleagues:</p>
+          <p><strong data-i18n="result.created">Group created!</strong>
+            <span data-i18n="result.send">Send this link to your colleagues:</span></p>
           <div class="row">
-            <input id="share-link" readonly aria-label="Invite link" />
-            <button type="button" id="copy-link" class="secondary">Copy</button>
+            <input id="share-link" readonly aria-label="Invite link"
+                   data-i18n-aria-label="result.inviteLabel" />
+            <button type="button" id="copy-link" class="secondary"
+                    data-i18n="result.copy">Copy</button>
           </div>
-          <p>Or tell them the code: <code id="result-code"></code></p>
+          <p><span data-i18n="result.orCode">Or tell them the code:</span>
+            <code id="result-code"></code></p>
         </div>
         <p id="create-status" class="status" role="status"></p>
       </section>
 
-      <footer><p><span aria-hidden="true">❄️</span> Free and open source. Names are drawn automatically once signups close. Merry Christmas! <span aria-hidden="true">🎅</span></p></footer>
+      <footer><p><span aria-hidden="true">❄️</span> <span data-i18n="footer">Free and open source. Names are drawn automatically once signups close. Merry Christmas!</span> <span aria-hidden="true">🎅</span></p></footer>
     </main>
 
     <script src="config.js"></script>
+    <script src="i18n.js"></script>
     <script src="app.js"></script>
     <script src="snow.js" defer></script>
   </body>

@@ -16,6 +16,7 @@ def make(**overrides):
         group_name="Office 2026",
         gift_date=date(2026, 12, 23),
         receiver_name="Bob",
+        language="en",
     )
     return Notification(**{**base, **overrides})
 
@@ -85,12 +86,13 @@ def test_confirm_link_escapes_the_token():
     assert "?confirm=a%26b%3Dc%20d" in body
 
 
-def test_edge_function_sends_the_same_confirmation_email():
-    # supabase/functions/send-confirmation/index.ts has its own copy of this email.
+@pytest.mark.parametrize("language", ["en", "sr"])
+def test_edge_function_sends_the_same_confirmation_email(language):
+    # supabase/functions/send-confirmation/index.ts has its own copy of these emails.
     source = (
         Path(__file__).parents[1] / "supabase/functions/send-confirmation/index.ts"
-    ).read_text()
-    subject, body = render(confirm(confirm_token="tok-123"), site_url=SITE)
+    ).read_text(encoding="utf-8")
+    subject, body = render(confirm(confirm_token="tok-123", language=language), site_url=SITE)
     assert f'"{subject}"' in source
     for line in body.splitlines():
         if line and "?confirm=" not in line:
@@ -100,6 +102,79 @@ def test_edge_function_sends_the_same_confirmation_email():
 def test_confirm_without_token_is_an_error():
     with pytest.raises(ValueError):
         render(confirm(confirm_token=None), site_url=SITE)
+
+
+def serbian(**overrides):
+    return make(**{"language": "sr"} | overrides)
+
+
+def test_serbian_assignment_email_names_receiver_and_date():
+    subject, body = render(serbian(), site_url=SITE)
+    assert "Office 2026" in subject
+    assert subject != render(make(), site_url=SITE)[0]
+    assert "Zdravo Ann," in body
+    assert "Vi ste Tajni Deda Mraz za: Bob\n" in body
+    assert "Datum uručivanja poklona: sreda, 23. decembar 2026\n" in body
+    assert "Secret Santa" not in body
+
+
+def test_serbian_assignment_email_budget_line():
+    _, with_budget = render(serbian(budget="20 EUR"), site_url=SITE)
+    _, without = render(serbian(), site_url=SITE)
+    assert "Predloženi budžet: 20 EUR\n" in with_budget
+    assert "budžet" not in without.lower()
+
+
+def test_serbian_cancelled_email():
+    subject, body = render(serbian(kind="cancelled", receiver_name=None), site_url=SITE)
+    assert "otkazan" in subject
+    assert "Office 2026" in body and "None" not in body
+    assert "Vi ste Tajni Deda Mraz za" not in body
+
+
+def test_serbian_confirm_email_has_the_link_and_nothing_typed_in():
+    subject, body = render(
+        serbian(kind="confirm", receiver_name=None, confirm_token="tok-123",
+                group_name="Payroll: evil.example", to_name="IT desk"),
+        site_url="https://u.github.io/santa",
+    )  # fmt: skip
+    assert "Potvrdite" in subject
+    assert "https://u.github.io/santa/?confirm=tok-123\n" in body
+    for text in (subject, body):
+        assert "evil.example" not in text and "IT desk" not in text
+
+
+def test_serbian_subject_is_single_line_even_if_group_name_is_not():
+    subject, _ = render(serbian(group_name="Evil\r\nBcc: x@example.com"), site_url=SITE)
+    assert "\n" not in subject and "\r" not in subject
+
+
+def test_unknown_language_falls_back_to_serbian():
+    assert render(make(language="de"), site_url=SITE) == render(serbian(), site_url=SITE)
+
+
+def test_default_language_is_serbian():
+    notification = Notification("cancelled", "r1", "a@x.io", "Ann", "G", date(2026, 12, 23), None)
+    assert notification.language == "sr"
+    assert render(notification, site_url=SITE) == render(
+        make(kind="cancelled", receiver_name=None, group_name="G", language="sr"), site_url=SITE
+    )
+
+
+def test_english_date_does_not_depend_on_the_server_locale():
+    _, body = render(make(gift_date=date(2026, 1, 5)), site_url=SITE)
+    assert "Monday, 5 January 2026" in body
+
+
+def test_emails_with_diacritics_are_encoded_for_smtp():
+    from email.message import EmailMessage
+
+    subject, body = render(serbian(), site_url=SITE)
+    message = EmailMessage()
+    message["Subject"] = subject
+    message.set_content(body)
+    assert "izvlačenje" in message.get_content()
+    message.as_bytes()  # must serialise without raising
 
 
 def test_smtp_config_from_env():

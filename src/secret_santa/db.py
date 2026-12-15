@@ -4,7 +4,7 @@ from datetime import date
 
 import httpx
 
-from .models import Group, Notification, Participant
+from .models import DEFAULT_LANGUAGE, Group, Notification, Participant
 
 
 class DbError(RuntimeError):
@@ -83,6 +83,7 @@ class SupabaseDb:
                 receiver_name=r["receiver_name"],
                 confirm_token=r.get("confirm_token"),
                 budget=r.get("budget"),
+                language=r.get("language") or DEFAULT_LANGUAGE,
             )
             for r in rows
         ]

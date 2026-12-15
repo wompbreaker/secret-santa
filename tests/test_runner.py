@@ -69,7 +69,7 @@ class FakeDb:
                         out.append(
                             Notification("confirm", p.id, p.email, p.username,
                                          info["group"].name, info["group"].gift_date, None,
-                                         f"token-{p.id}")
+                                         f"token-{p.id}", language="en")
                         )  # fmt: skip
         for giver, (receiver, notified) in self.assignments.items():
             if not notified:
@@ -78,7 +78,7 @@ class FakeDb:
                 grp = self.groups[gid]["group"]
                 out.append(
                     Notification("assignment", giver, g.email, g.username, grp.name,
-                                 grp.gift_date, r.username)
+                                 grp.gift_date, r.username, language="en")
                 )  # fmt: skip
         for gid, info in self.groups.items():
             if info["status"] == "cancelled":
@@ -86,7 +86,8 @@ class FakeDb:
                     if p.id in self.confirmed and p.id not in self.cancel_notified:
                         out.append(
                             Notification("cancelled", p.id, p.email, p.username,
-                                         info["group"].name, info["group"].gift_date, None)
+                                         info["group"].name, info["group"].gift_date, None,
+                                         language="en")
                         )  # fmt: skip
         return out
 
