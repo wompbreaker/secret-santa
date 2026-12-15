@@ -1,5 +1,8 @@
 """Orchestration: draw for groups whose deadline has passed, then send the emails.
 
+The emails are confirmation links for new signups, matches, and cancellations. Only
+participants who confirmed their email are drawn or told about a cancellation.
+
 Safe to run as often as you like. The draw is stored before any email is sent, and
 each email is marked as sent individually, so a crashed or partly failed run is
 simply resumed by the next one without redoing the draw or resending mail.
@@ -11,7 +14,7 @@ public repository are public.
 import logging
 import random
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from datetime import date as date_type
 from typing import Protocol
 
@@ -20,6 +23,10 @@ from .mailer import Mailer, render
 from .models import Group, Notification, Participant
 
 log = logging.getLogger(__name__)
+
+# Groups are drawn at this hour (UTC) the morning after their signup deadline. The gap
+# leaves people who join late on the deadline day time to confirm their email.
+DRAW_HOUR_UTC = 6
 
 
 class Database(Protocol):
@@ -47,19 +54,25 @@ def run(
     db: Database,
     mailer: Mailer,
     *,
-    today: date_type | None = None,
+    site_url: str,
+    now: datetime | None = None,
     rng: random.Random | None = None,
     mark_sent: bool = True,
 ) -> Summary:
     """Process due groups, then send every pending email.
 
+    A group is due from DRAW_HOUR_UTC on the day after its signup deadline. Emails
+    include confirmation links to site_url.
+
     With mark_sent=False emails are not marked as sent (used by --dry-run, where the
     mailer only prints), so a later real run still delivers them.
     """
-    today = today or datetime.now(UTC).date()
+    now = now or datetime.now(UTC)
+    # due_groups returns groups whose deadline is before this date.
+    draw_cutoff = (now.astimezone(UTC) - timedelta(hours=DRAW_HOUR_UTC)).date()
     summary = Summary()
 
-    for group in db.due_groups(today):
+    for group in db.due_groups(draw_cutoff):
         try:
             _process_group(db, group, rng, summary)
         except Exception as exc:
@@ -68,7 +81,7 @@ def run(
 
     for notification in db.pending_notifications():
         try:
-            subject, body = render(notification)
+            subject, body = render(notification, site_url=site_url)
             mailer.send(notification.to_email, subject, body)
             if mark_sent:
                 db.mark_notified(notification.kind, notification.ref_id)
@@ -90,10 +103,10 @@ def _process_group(db: Database, group: Group, rng: random.Random | None, summar
     if len(participants) < MIN_PARTICIPANTS:
         db.cancel_group(group.id)
         summary.cancelled += 1
-        log.info("group %s: cancelled (%d participants)", group.id, len(participants))
+        log.info("group %s: cancelled (%d confirmed participants)", group.id, len(participants))
         return
 
     pairs = make_assignments([p.id for p in participants], rng)
     db.draw_group(group.id, pairs)
     summary.drawn += 1
-    log.info("group %s: drawn (%d participants)", group.id, len(participants))
+    log.info("group %s: drawn (%d confirmed participants)", group.id, len(participants))

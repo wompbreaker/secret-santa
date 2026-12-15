@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from email.message import EmailMessage
 from typing import Protocol
+from urllib.parse import quote
 
 from .models import Notification
 
@@ -17,8 +18,29 @@ class Mailer(Protocol):
     def send(self, to_email: str, subject: str, body: str) -> None: ...
 
 
-def render(notification: Notification) -> tuple[str, str]:
+def confirm_link(site_url: str, token: str) -> str:
+    return f"{site_url.rstrip('/')}/?confirm={quote(token, safe='')}"
+
+
+def render(notification: Notification, *, site_url: str) -> tuple[str, str]:
     """Return (subject, body) for a notification."""
+    if notification.kind == "confirm":
+        # Goes to addresses nobody has verified yet, so it contains nothing that was
+        # typed in by whoever signed the address up: no group name, no username.
+        if not notification.confirm_token:
+            raise ValueError("confirm notification without a token")
+        subject = "Confirm your Secret Santa signup"
+        body = (
+            "Hi,\n\n"
+            "Someone signed up this email address for a Secret Santa group. "
+            "If it was you, open this link to confirm, or you won't be included "
+            "in the draw:\n\n"
+            f"{confirm_link(site_url, notification.confirm_token)}\n\n"
+            "If it wasn't you, ignore this email: you won't hear from us again "
+            "about this signup.\n"
+        )
+        return subject, body
+
     # Group names are user input; keep them on one line so they are safe in a header.
     group = " ".join(notification.group_name.split())
     when = (

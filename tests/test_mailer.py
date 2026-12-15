@@ -19,8 +19,11 @@ def make(**overrides):
     return Notification(**{**base, **overrides})
 
 
+SITE = "https://santa.example/"
+
+
 def test_assignment_email_names_receiver_and_date():
-    subject, body = render(make())
+    subject, body = render(make(), site_url=SITE)
     assert "Office 2026" in subject
     assert "Hi Ann," in body
     assert "You are the Secret Santa for: Bob" in body
@@ -28,15 +31,47 @@ def test_assignment_email_names_receiver_and_date():
 
 
 def test_cancelled_email_does_not_mention_a_receiver():
-    subject, body = render(make(kind="cancelled", receiver_name=None))
+    subject, body = render(make(kind="cancelled", receiver_name=None), site_url=SITE)
     assert "cancelled" in subject.lower()
     assert "None" not in body
     assert "Secret Santa for" not in body
 
 
 def test_subject_is_single_line_even_if_group_name_is_not():
-    subject, _ = render(make(group_name="Evil\r\nBcc: x@example.com"))
+    subject, _ = render(make(group_name="Evil\r\nBcc: x@example.com"), site_url=SITE)
     assert "\n" not in subject and "\r" not in subject
+
+
+def confirm(**overrides):
+    return make(
+        **{"kind": "confirm", "receiver_name": None, "confirm_token": "tok-123"} | overrides
+    )
+
+
+def test_confirm_email_contains_the_link():
+    subject, body = render(confirm(), site_url="https://u.github.io/santa")
+    assert "confirm" in subject.lower()
+    assert "https://u.github.io/santa/?confirm=tok-123\n" in body
+
+
+def test_confirm_email_contains_nothing_the_signup_typed_in():
+    # It goes to an address nobody has verified, so it must not carry attacker text.
+    subject, body = render(
+        confirm(group_name="Payroll: log in at evil.example", to_name="IT desk"), site_url=SITE
+    )
+    for text in (subject, body):
+        assert "evil.example" not in text
+        assert "IT desk" not in text
+
+
+def test_confirm_link_escapes_the_token():
+    _, body = render(confirm(confirm_token="a&b=c d"), site_url=SITE)
+    assert "?confirm=a%26b%3Dc%20d" in body
+
+
+def test_confirm_without_token_is_an_error():
+    with pytest.raises(ValueError):
+        render(confirm(confirm_token=None), site_url=SITE)
 
 
 def test_smtp_config_from_env():

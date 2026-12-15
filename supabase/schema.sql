@@ -5,8 +5,14 @@
 --   * Row level security is on for every table and there are NO policies, and table
 --     privileges are revoked from anon/authenticated. The browser (anon key) can't read
 --     or write tables directly, so emails and assignments stay private.
---   * The browser only calls three RPCs: create_group, get_group, join_group.
+--   * The browser only calls four RPCs: create_group, get_group, join_group and
+--     confirm_participant.
+--   * Joining doesn't count until the participant clicks the link in a confirmation
+--     email, so nobody can sign up an address they don't own. Unconfirmed participants
+--     get that one email only: they are never drawn or sent anything else.
 --   * The draw/email job uses the service key and the "service only" functions below.
+--
+-- Safe to run again on an existing database: it upgrades it in place.
 
 -- ---------------------------------------------------------------------------
 -- Tables
@@ -33,14 +39,26 @@ create table if not exists public.participants (
   email               text not null
                         check (char_length(email) <= 254
                                and email ~* '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
+  confirm_token       text not null default gen_random_uuid()::text,  -- secret, emailed
+  confirm_sent_at     timestamptz,  -- set once the confirmation email went out
+  confirmed_at        timestamptz,  -- set when the link in that email was opened
   cancel_notified_at  timestamptz,  -- set once the "group cancelled" email went out
   created_at          timestamptz not null default now()
 );
+
+-- Upgrade databases created before email confirmation existed. Participants who
+-- joined before then are not confirmed: they get a confirmation email too.
+alter table public.participants
+  add column if not exists confirm_token text not null default gen_random_uuid()::text,
+  add column if not exists confirm_sent_at timestamptz,
+  add column if not exists confirmed_at timestamptz;
 
 create unique index if not exists participants_group_username_uq
   on public.participants (group_id, lower(username));
 create unique index if not exists participants_group_email_uq
   on public.participants (group_id, lower(email));
+create unique index if not exists participants_confirm_token_uq
+  on public.participants (confirm_token);
 
 create table if not exists public.assignments (
   giver_id     uuid primary key references public.participants (id) on delete cascade,
@@ -106,6 +124,7 @@ end;
 $$;
 
 -- Returns nothing for an unknown code. Never exposes participant details.
+-- participant_count only counts confirmed participants.
 create or replace function public.get_group(p_code text)
 returns table (
   name               text,
@@ -123,7 +142,8 @@ as $$
          g.signup_deadline,
          g.gift_date,
          g.status,
-         (select count(*)::integer from participants p where p.group_id = g.id)
+         (select count(*)::integer from participants p
+           where p.group_id = g.id and p.confirmed_at is not null)
   from groups g
   where g.code = lower(btrim(coalesce(p_code, '')));
 $$;
@@ -162,22 +182,62 @@ begin
   values (v_group.id, v_username, v_email);
 exception
   when unique_violation then
-    raise exception 'That username or email has already joined this group.';
+    raise exception 'That username or email has already joined this group. '
+                    'If you haven''t confirmed yet, look for the confirmation email.';
+end;
+$$;
+
+-- Called from the link in the confirmation email. Confirming works until the group is
+-- drawn (the morning after the signup deadline), and doing it twice is harmless.
+create or replace function public.confirm_participant(p_token text)
+returns table (
+  name             text,
+  signup_deadline  date,
+  gift_date        date
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_participant participants%rowtype;
+  v_group groups%rowtype;
+begin
+  select * into v_participant
+    from participants
+   where confirm_token = lower(btrim(coalesce(p_token, '')));
+  if not found then
+    raise exception 'This confirmation link is not valid.';
+  end if;
+
+  -- Same lock as draw_group, so a confirmation can't slip in while a draw is stored.
+  select * into v_group from groups where id = v_participant.group_id for update;
+  if v_participant.confirmed_at is null then
+    if v_group.status <> 'open' then
+      raise exception 'Too late: names for this group have already been drawn.';
+    end if;
+    update participants set confirmed_at = now() where id = v_participant.id;
+  end if;
+
+  return query select v_group.name, v_group.signup_deadline, v_group.gift_date;
 end;
 $$;
 
 revoke execute on function public.create_group(text, text, date, date) from public;
 revoke execute on function public.get_group(text) from public;
 revoke execute on function public.join_group(text, text, text) from public;
+revoke execute on function public.confirm_participant(text) from public;
 grant execute on function public.create_group(text, text, date, date) to anon, authenticated;
 grant execute on function public.get_group(text) to anon, authenticated;
 grant execute on function public.join_group(text, text, text) to anon, authenticated;
+grant execute on function public.confirm_participant(text) to anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- Service-only functions (used by the Python draw job with the service key)
 -- ---------------------------------------------------------------------------
 
 -- Stores a whole draw atomically: all assignments plus status = 'drawn', or nothing.
+-- Every confirmed participant must be in it, and nobody else.
 -- p_pairs: [{"giver": "<participant uuid>", "receiver": "<participant uuid>"}, ...]
 create or replace function public.draw_group(p_group_id uuid, p_pairs jsonb)
 returns void
@@ -201,13 +261,19 @@ begin
     raise exception 'Signups are still open.';
   end if;
 
-  select count(*) into v_expected from participants where group_id = p_group_id;
+  select count(*) into v_expected
+    from participants
+   where group_id = p_group_id and confirmed_at is not null;
 
   insert into assignments (giver_id, receiver_id)
   select x.giver, x.receiver
   from jsonb_to_recordset(p_pairs) as x(giver uuid, receiver uuid)
-  where exists (select 1 from participants p where p.id = x.giver and p.group_id = p_group_id)
-    and exists (select 1 from participants p where p.id = x.receiver and p.group_id = p_group_id);
+  where exists (select 1 from participants p
+                 where p.id = x.giver and p.group_id = p_group_id
+                   and p.confirmed_at is not null)
+    and exists (select 1 from participants p
+                 where p.id = x.receiver and p.group_id = p_group_id
+                   and p.confirmed_at is not null);
   get diagnostics v_inserted = row_count;
 
   if v_expected < 3 or v_inserted <> v_expected then
@@ -238,8 +304,10 @@ begin
 end;
 $$;
 
--- Emails still to be sent: assignment mails and "group cancelled" mails.
-create or replace function public.pending_notifications()
+-- Emails still to be sent: confirmation, assignment and "group cancelled" mails.
+-- The return type changed when confirmations were added, so replace it outright.
+drop function if exists public.pending_notifications();
+create function public.pending_notifications()
 returns table (
   kind           text,
   ref_id         uuid,
@@ -247,28 +315,36 @@ returns table (
   to_name        text,
   group_name     text,
   gift_date      date,
-  receiver_name  text
+  receiver_name  text,
+  confirm_token  text
 )
 language sql
 stable
 security definer
 set search_path = public
 as $$
+  select 'confirm', p.id, p.email, p.username, g.name, g.gift_date, null, p.confirm_token
+  from participants p
+  join groups g on g.id = p.group_id
+  where g.status = 'open' and p.confirmed_at is null and p.confirm_sent_at is null
+  union all
   select 'assignment', a.giver_id, giver.email, giver.username,
-         g.name, g.gift_date, receiver.username
+         g.name, g.gift_date, receiver.username, null
   from assignments a
   join participants giver    on giver.id = a.giver_id
   join participants receiver on receiver.id = a.receiver_id
   join groups g              on g.id = giver.group_id
   where a.notified_at is null
   union all
-  select 'cancelled', p.id, p.email, p.username, g.name, g.gift_date, null
+  select 'cancelled', p.id, p.email, p.username, g.name, g.gift_date, null, null
   from participants p
   join groups g on g.id = p.group_id
-  where g.status = 'cancelled' and p.cancel_notified_at is null;
+  where g.status = 'cancelled' and p.confirmed_at is not null
+    and p.cancel_notified_at is null;
 $$;
 
--- p_kind is 'assignment' (p_ref_id = giver id) or 'cancelled' (p_ref_id = participant id).
+-- p_kind is 'assignment' (p_ref_id = giver id), or 'confirm' or 'cancelled'
+-- (p_ref_id = participant id).
 create or replace function public.mark_notified(p_kind text, p_ref_id uuid)
 returns void
 language plpgsql
@@ -278,6 +354,8 @@ as $$
 begin
   if p_kind = 'assignment' then
     update assignments set notified_at = now() where giver_id = p_ref_id;
+  elsif p_kind = 'confirm' then
+    update participants set confirm_sent_at = now() where id = p_ref_id;
   elsif p_kind = 'cancelled' then
     update participants set cancel_notified_at = now() where id = p_ref_id;
   else
