@@ -10,6 +10,9 @@
 --   * Joining doesn't count until the participant clicks the link in a confirmation
 --     email, so nobody can sign up an address they don't own. Unconfirmed participants
 --     get that one email only: they are never drawn or sent anything else.
+--   * That email goes out right after joining, from the send-confirmation Edge Function
+--     (supabase/functions). The draw job sends it too if the function didn't, a couple
+--     of minutes later, so a function that is down or not deployed only costs speed.
 --   * The draw/email job uses the service key and the "service only" functions below.
 --
 -- Safe to run again on an existing database: it upgrades it in place.
@@ -40,6 +43,7 @@ create table if not exists public.participants (
                         check (char_length(email) <= 254
                                and email ~* '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'),
   confirm_token       text not null default gen_random_uuid()::text,  -- secret, emailed
+  confirm_claimed_at  timestamptz,  -- set while a sender is working on the confirmation email
   confirm_sent_at     timestamptz,  -- set once the confirmation email went out
   confirmed_at        timestamptz,  -- set when the link in that email was opened
   cancel_notified_at  timestamptz,  -- set once the "group cancelled" email went out
@@ -50,6 +54,7 @@ create table if not exists public.participants (
 -- joined before then are not confirmed: they get a confirmation email too.
 alter table public.participants
   add column if not exists confirm_token text not null default gen_random_uuid()::text,
+  add column if not exists confirm_claimed_at timestamptz,
   add column if not exists confirm_sent_at timestamptz,
   add column if not exists confirmed_at timestamptz;
 
@@ -148,11 +153,16 @@ as $$
   where g.code = lower(btrim(coalesce(p_code, '')));
 $$;
 
-create or replace function public.join_group(
+-- Returns the new participant's id. It isn't a secret worth guarding (it never leaves
+-- the joiner's browser and only lets them ask for their own confirmation email once),
+-- and it lets the browser tell send-confirmation which signup to mail. The return type
+-- used to be void, so the old function has to go first.
+drop function if exists public.join_group(text, text, text);
+create function public.join_group(
   p_code      text,
   p_username  text,
   p_email     text
-) returns void
+) returns uuid
 language plpgsql
 security definer
 set search_path = public
@@ -162,6 +172,7 @@ declare
   v_username text := btrim(coalesce(p_username, ''));
   v_email text := btrim(coalesce(p_email, ''));
   v_today date := (now() at time zone 'utc')::date;
+  v_id uuid;
 begin
   select * into v_group from groups where code = lower(btrim(coalesce(p_code, '')));
   if not found then
@@ -179,7 +190,10 @@ begin
   end if;
 
   insert into participants (group_id, username, email)
-  values (v_group.id, v_username, v_email);
+  values (v_group.id, v_username, v_email)
+  returning id into v_id;
+
+  return v_id;
 exception
   when unique_violation then
     raise exception 'That username or email has already joined this group. '
@@ -304,8 +318,38 @@ begin
 end;
 $$;
 
+-- Called by the send-confirmation Edge Function right after someone joins: takes the
+-- job of mailing that participant's confirmation link and returns where to send it.
+-- Returns nothing if the email already went out, the participant already confirmed,
+-- the group is no longer open, or someone else claimed it in the last 2 minutes.
+-- A claim that is never completed (the function died) expires, and the draw job then
+-- sends the email instead (see pending_notifications).
+create or replace function public.claim_confirmation(p_participant_id uuid)
+returns table (
+  email          text,
+  confirm_token  text
+)
+language sql
+security definer
+set search_path = public
+as $$
+  update participants p
+     set confirm_claimed_at = now()
+    from groups g
+   where p.id = p_participant_id
+     and g.id = p.group_id
+     and g.status = 'open'
+     and p.confirmed_at is null
+     and p.confirm_sent_at is null
+     and (p.confirm_claimed_at is null
+          or p.confirm_claimed_at < now() - interval '2 minutes')
+  returning p.email, p.confirm_token;
+$$;
+
 -- Emails still to be sent: confirmation, assignment and "group cancelled" mails.
 -- The return type changed when confirmations were added, so replace it outright.
+-- Confirmation mails wait 2 minutes after signup (or after the last claim) so the
+-- Edge Function gets to send them first and nobody receives two.
 drop function if exists public.pending_notifications();
 create function public.pending_notifications()
 returns table (
@@ -327,6 +371,7 @@ as $$
   from participants p
   join groups g on g.id = p.group_id
   where g.status = 'open' and p.confirmed_at is null and p.confirm_sent_at is null
+    and coalesce(p.confirm_claimed_at, p.created_at) < now() - interval '2 minutes'
   union all
   select 'assignment', a.giver_id, giver.email, giver.username,
          g.name, g.gift_date, receiver.username, null
@@ -366,9 +411,11 @@ $$;
 
 revoke execute on function public.draw_group(uuid, jsonb) from public, anon, authenticated;
 revoke execute on function public.cancel_group(uuid) from public, anon, authenticated;
+revoke execute on function public.claim_confirmation(uuid) from public, anon, authenticated;
 revoke execute on function public.pending_notifications() from public, anon, authenticated;
 revoke execute on function public.mark_notified(text, uuid) from public, anon, authenticated;
 grant execute on function public.draw_group(uuid, jsonb) to service_role;
 grant execute on function public.cancel_group(uuid) to service_role;
+grant execute on function public.claim_confirmation(uuid) to service_role;
 grant execute on function public.pending_notifications() to service_role;
 grant execute on function public.mark_notified(text, uuid) to service_role;
