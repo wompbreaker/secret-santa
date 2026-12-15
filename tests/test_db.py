@@ -30,6 +30,20 @@ def test_due_groups_query_and_parsing():
     assert groups[0].name == "Office" and groups[0].gift_date == date(2026, 12, 23)
 
 
+def test_participants_only_asks_for_confirmed_ones():
+    seen = {}
+
+    def handler(request):
+        seen["url"] = request.url
+        return httpx.Response(200, json=[{"id": "p1", "username": "Ann", "email": "a@x.io"}])
+
+    people = make_db(handler).participants("g1")
+
+    assert seen["url"].params["group_id"] == "eq.g1"
+    assert seen["url"].params["confirmed_at"] == "not.is.null"
+    assert people[0].username == "Ann"
+
+
 def test_draw_group_sends_pairs_as_rpc_payload():
     seen = {}
 
@@ -55,9 +69,15 @@ def test_pending_notifications_parsing():
         "gift_date": "2026-12-23",
         "receiver_name": "Bob",
     }
-    notifications = make_db(lambda r: httpx.Response(200, json=[row])).pending_notifications()
+    confirm_row = row | {"kind": "confirm", "receiver_name": None, "confirm_token": "tok"}
+    notifications = make_db(
+        lambda r: httpx.Response(200, json=[row | {"confirm_token": None}, confirm_row])
+    ).pending_notifications()
     assert notifications[0].receiver_name == "Bob"
     assert notifications[0].gift_date == date(2026, 12, 23)
+    assert notifications[0].confirm_token is None
+    assert notifications[1].kind == "confirm"
+    assert notifications[1].confirm_token == "tok"
 
 
 def test_errors_include_status_but_never_the_key():

@@ -174,8 +174,9 @@
       $("join-form").hidden = true;
       setStatus(
         joinStatus,
-        `You're in, ${username}! Signups close at the end of ${formatDate(currentDeadline)} (UTC). ` +
-          `The morning after, we'll email ${email} to tell you who you're gifting.`,
+        `Almost done, ${username}! We're sending a confirmation link to ${email}. ` +
+          "It can take up to half an hour to arrive. Open it to be included in the draw. " +
+          `Signups close at the end of ${formatDate(currentDeadline)} (UTC).`,
         "ok",
       );
     });
@@ -243,9 +244,43 @@
     }
   });
 
+  // ---------------------------------------------------------------- confirm
+
+  const confirmStatus = $("confirm-status");
+
+  function showConfirmStatus(message, kind) {
+    confirmStatus.textContent = message;
+    confirmStatus.className = kind ? `notice ${kind}` : "notice";
+    confirmStatus.hidden = false;
+  }
+
+  async function confirmSignup(token) {
+    // Drop the token from the address bar and history once it has been read.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("confirm");
+    history.replaceState(null, "", url.toString());
+
+    showConfirmStatus("Confirming your email…");
+    try {
+      const rows = await rpc("confirm_participant", { p_token: token });
+      const group = Array.isArray(rows) ? rows[0] : null;
+      if (!group) throw new Error("Something went wrong. Please try again.");
+      showConfirmStatus(
+        `You're confirmed for "${group.name}". Names are drawn the morning after ` +
+          `${formatDate(group.signup_deadline)}, then we'll email you who you're gifting.`,
+        "ok",
+      );
+    } catch (error) {
+      showConfirmStatus(error.message, "error");
+    }
+  }
+
   // ---------------------------------------------------------------- start
 
   if (!configured) $("setup-warning").hidden = false;
+
+  const tokenFromUrl = new URLSearchParams(window.location.search).get("confirm");
+  if (tokenFromUrl) confirmSignup(tokenFromUrl);
 
   const codeFromUrl = new URLSearchParams(window.location.search).get("code");
   if (codeFromUrl) {

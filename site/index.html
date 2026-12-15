@@ -19,6 +19,8 @@
         (see the README).
       </div>
 
+      <p id="confirm-status" class="notice" role="status" hidden></p>
+
       <div class="tabs" role="tablist" aria-label="What would you like to do?">
         <button type="button" role="tab" id="tab-join" aria-controls="panel-join"
                 aria-selected="true">Join a group</button>
@@ -41,7 +43,7 @@
           <dl>
             <dt>Sign up until</dt><dd id="group-deadline"></dd>
             <dt>Gifts presented on</dt><dd id="group-gift-date"></dd>
-            <dt>Already joined</dt><dd id="group-count"></dd>
+            <dt>Confirmed so far</dt><dd id="group-count"></dd>
           </dl>
           <form id="join-form" novalidate>
             <label for="join-username">Your name</label>
@@ -50,8 +52,8 @@
             <label for="join-email">Your email</label>
             <input id="join-email" name="email" type="email" maxlength="254" autocomplete="email"
                    required />
-            <p class="hint">Only used to email you who you're gifting. Other participants can't
-              see it.</p>
+            <p class="hint">We'll email you a link to confirm it, then who you're gifting.
+              Other participants can't see it.</p>
             <button type="submit">Join group</button>
           </form>
         </div>
@@ -77,7 +79,8 @@
 
           <label for="create-deadline">Everyone must sign up by</label>
           <input id="create-deadline" name="deadline" type="date" required />
-          <p class="hint">Signup stays open all day (UTC). Names are drawn the morning after.</p>
+          <p class="hint">Signup stays open all day (UTC). Names are drawn at 06:00 UTC the
+            morning after.</p>
 
           <label for="create-gift-date">Gifts are presented on</label>
           <input id="create-gift-date" name="giftDate" type="date" required />

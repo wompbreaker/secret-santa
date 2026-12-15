@@ -44,12 +44,14 @@ class SupabaseDb:
         return [Group(r["id"], r["name"], date.fromisoformat(r["gift_date"])) for r in rows]
 
     def participants(self, group_id: str) -> list[Participant]:
+        """Confirmed participants only: the others never take part in the draw."""
         rows = self._request(
             "GET",
             "/participants",
             params={
                 "select": "id,username,email",
                 "group_id": f"eq.{group_id}",
+                "confirmed_at": "not.is.null",
                 "order": "created_at",
             },
         ).json()
@@ -79,6 +81,7 @@ class SupabaseDb:
                 group_name=r["group_name"],
                 gift_date=date.fromisoformat(r["gift_date"]),
                 receiver_name=r["receiver_name"],
+                confirm_token=r.get("confirm_token"),
             )
             for r in rows
         ]

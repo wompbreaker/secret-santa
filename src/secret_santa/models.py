@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-NotificationKind = Literal["assignment", "cancelled"]
+NotificationKind = Literal["confirm", "assignment", "cancelled"]
 
 
 @dataclass(frozen=True)
@@ -26,9 +26,10 @@ class Notification:
     """One email that still has to be sent."""
 
     kind: NotificationKind
-    ref_id: str  # giver id for "assignment", participant id for "cancelled"
+    ref_id: str  # giver id for "assignment", participant id for "confirm" and "cancelled"
     to_email: str
     to_name: str
     group_name: str
     gift_date: date
     receiver_name: str | None  # only set for "assignment"
+    confirm_token: str | None = None  # only set for "confirm"
