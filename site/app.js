@@ -9,13 +9,45 @@
     !config.supabaseAnonKey.startsWith("YOUR-");
 
   const $ = (id) => document.getElementById(id);
+  const { t, getLang, locale, onChange } = window.SecretSantaI18n;
+
+  // An error whose text is looked up in the current language when it is shown.
+  function appError(key, params, fallbackText) {
+    return Object.assign(new Error(fallbackText ?? key), { i18nKey: key, i18nParams: params });
+  }
+
+  function errorText(error) {
+    return error.i18nKey ? t(error.i18nKey, error.i18nParams) : error.message;
+  }
+
+  // Messages raised on purpose by supabase/schema.sql (error code P0001) are English;
+  // these are their translations. A message that isn't listed is shown as it came.
+  const SERVER_MESSAGES = {
+    "Group name must be 1 to 80 characters.": "srv.groupName",
+    'Code must be 6 to 40 characters: letters, digits, "-" or "_".': "srv.code",
+    "Both dates are required.": "srv.dates",
+    "The signup deadline cannot be in the past.": "srv.deadlinePast",
+    "The gift date must be on or after the signup deadline.": "srv.giftBeforeDeadline",
+    "Enter both a budget amount and a currency, or leave both empty.": "create.budgetBoth",
+    "The budget must be greater than 0 and less than 100,000,000.": "srv.budgetRange",
+    "The currency must be 10 characters or fewer.": "srv.currency",
+    "That code is already taken. Please choose another one.": "srv.codeTaken",
+    "No group found with that code.": "lookup.notFound",
+    "Signups for this group have closed.": "lookup.closed",
+    "Username must be 1 to 40 characters.": "srv.username",
+    "Please enter a valid email address.": "srv.email",
+    "That username or email has already joined this group. If you haven't confirmed yet, look for the confirmation email.":
+      "srv.alreadyJoined",
+    "This confirmation link is not valid.": "srv.badToken",
+    "Too late: names for this group have already been drawn.": "srv.tooLate",
+  };
 
   // ---------------------------------------------------------------- API
 
   // Calls a Postgres function exposed by supabase/schema.sql. Only messages raised
   // on purpose by those functions (error code P0001) are shown to people.
   async function rpc(name, args) {
-    if (!configured) throw new Error("This site isn't connected to a database yet.");
+    if (!configured) throw appError("err.notConfigured");
     let response;
     try {
       response = await fetch(`${config.supabaseUrl.replace(/\/+$/, "")}/rest/v1/rpc/${name}`, {
@@ -24,7 +56,7 @@
         body: JSON.stringify(args),
       });
     } catch {
-      throw new Error("Couldn't reach the server. Check your connection and try again.");
+      throw appError("err.network");
     }
     let data = null;
     try {
@@ -33,8 +65,10 @@
       // empty body (e.g. functions returning void)
     }
     if (!response.ok) {
-      if (data && data.code === "P0001" && data.message) throw new Error(data.message);
-      throw new Error(`Something went wrong (error ${response.status}). Please try again.`);
+      if (data && data.code === "P0001" && data.message) {
+        throw appError(SERVER_MESSAGES[data.message], undefined, data.message);
+      }
+      throw appError("err.generic", { status: response.status });
     }
     return data;
   }
@@ -65,16 +99,34 @@
 
   // ---------------------------------------------------------------- helpers
 
-  function setStatus(element, message, kind) {
-    element.textContent = message;
-    element.className = kind ? `status ${kind}` : "status";
+  // A line of text that is shown in an element and redrawn when the language changes.
+  // `build` returns the text (it is called again on every redraw); no `build` clears it.
+  const statuses = [];
+
+  function makeStatus(element, baseClass, hideWhenEmpty = false) {
+    const status = {
+      build: null,
+      kind: "",
+      set(build, kind) {
+        status.build = build || null;
+        status.kind = kind || "";
+        status.render();
+      },
+      render() {
+        element.textContent = status.build ? status.build() : "";
+        element.className = status.kind ? `${baseClass} ${status.kind}` : baseClass;
+        if (hideWhenEmpty) element.hidden = !status.build;
+      },
+    };
+    statuses.push(status);
+    return status;
   }
 
-  // "2026-12-23" -> "Wednesday, 23 December 2026" (built from parts so the
-  // browser's timezone can't shift the day).
+  // "2026-12-23" -> "Wednesday, 23 December 2026" / "sreda, 23. decembar 2026."
+  // (built from parts so the browser's timezone can't shift the day).
   function formatDate(isoDate) {
     const [year, month, day] = isoDate.split("-").map(Number);
-    return new Date(year, month - 1, day).toLocaleDateString(undefined, {
+    return new Date(year, month - 1, day).toLocaleDateString(locale(), {
       weekday: "long",
       day: "numeric",
       month: "long",
@@ -84,7 +136,7 @@
 
   // (20, "EUR") -> "20 EUR", (12.5, "EUR") -> "12.5 EUR". Shown with textContent only.
   function formatBudget(amount, currency) {
-    const value = Number(amount).toLocaleString(undefined, { maximumFractionDigits: 2 });
+    const value = Number(amount).toLocaleString(locale(), { maximumFractionDigits: 2 });
     return `${value} ${currency}`;
   }
 
@@ -132,42 +184,53 @@
 
   // ---------------------------------------------------------------- join
 
-  const joinStatus = $("join-status");
+  const joinStatus = makeStatus($("join-status"), "status");
   let currentCode = "";
   let currentDeadline = "";
+  let shownGroup = null;
 
   function hideGroup() {
     $("group-info").hidden = true;
     $("join-form").hidden = true;
     currentCode = "";
     currentDeadline = "";
+    shownGroup = null;
+  }
+
+  // Fills in the group details. Called again when the language changes, because dates
+  // and numbers are written differently.
+  function renderGroup() {
+    const group = shownGroup;
+    if (!group) return;
+    $("group-name").textContent = group.name;
+    $("group-deadline").textContent = formatDate(group.signup_deadline);
+    $("group-gift-date").textContent = formatDate(group.gift_date);
+    $("group-count").textContent = String(group.participant_count);
+    const hasBudget = group.budget_amount != null && !!group.budget_currency;
+    $("group-budget").textContent = hasBudget
+      ? formatBudget(group.budget_amount, group.budget_currency)
+      : "";
+    $("group-budget-label").hidden = !hasBudget;
+    $("group-budget").hidden = !hasBudget;
   }
 
   async function lookupGroup(rawCode) {
     const code = rawCode.trim().toLowerCase();
     hideGroup();
     if (!code) {
-      setStatus(joinStatus, "Enter the group code first.", "error");
+      joinStatus.set(() => t("lookup.enterCode"), "error");
       return;
     }
-    setStatus(joinStatus, "Looking for your group…");
+    joinStatus.set(() => t("lookup.searching"));
     try {
       const rows = await rpc("get_group", { p_code: code });
       const group = Array.isArray(rows) ? rows[0] : null;
       if (!group) {
-        setStatus(joinStatus, "No group found with that code.", "error");
+        joinStatus.set(() => t("lookup.notFound"), "error");
         return;
       }
-      $("group-name").textContent = group.name;
-      $("group-deadline").textContent = formatDate(group.signup_deadline);
-      $("group-gift-date").textContent = formatDate(group.gift_date);
-      $("group-count").textContent = String(group.participant_count);
-      const hasBudget = group.budget_amount != null && !!group.budget_currency;
-      $("group-budget").textContent = hasBudget
-        ? formatBudget(group.budget_amount, group.budget_currency)
-        : "";
-      $("group-budget-label").hidden = !hasBudget;
-      $("group-budget").hidden = !hasBudget;
+      shownGroup = group;
+      renderGroup();
       $("group-info").hidden = false;
 
       const open = group.status === "open" && todayUtc() <= group.signup_deadline;
@@ -175,13 +238,13 @@
         currentCode = code;
         currentDeadline = group.signup_deadline;
         $("join-form").hidden = false;
-        setStatus(joinStatus, "");
+        joinStatus.set(null);
         $("join-username").focus();
       } else {
-        setStatus(joinStatus, "Signups for this group have closed.", "error");
+        joinStatus.set(() => t("lookup.closed"), "error");
       }
     } catch (error) {
-      setStatus(joinStatus, error.message, "error");
+      joinStatus.set(() => errorText(error), "error");
     }
   }
 
@@ -199,29 +262,33 @@
     const email = $("join-email").value.trim();
     const button = event.submitter || form.querySelector("button");
     return withBusy(button, async () => {
-      setStatus(joinStatus, "Joining…");
+      joinStatus.set(() => t("join.joining"));
       let participantId;
       try {
+        // The language picked on the site is stored with the signup and used for every
+        // email this person gets (confirmation, match, cancellation).
         participantId = await rpc("join_group", {
           p_code: currentCode,
           p_username: username,
           p_email: email,
+          p_language: getLang(),
         });
       } catch (error) {
-        setStatus(joinStatus, error.message, "error");
+        joinStatus.set(() => errorText(error), "error");
         return;
       }
-      setStatus(joinStatus, "Sending your confirmation email…");
+      joinStatus.set(() => t("join.sending"));
       const sent = await sendConfirmationNow(participantId);
+      const deadline = currentDeadline;
       form.reset();
       $("join-form").hidden = true;
-      const arrival = sent
-        ? `We've sent a confirmation link to ${email}: check your inbox, and your spam folder if it isn't there. `
-        : `We're sending a confirmation link to ${email}. It should arrive within about 15 minutes. `;
-      setStatus(
-        joinStatus,
-        `Almost done, ${username}! ${arrival}Open it to be included in the draw. ` +
-          `Signups close at the end of ${formatDate(currentDeadline)} (UTC).`,
+      joinStatus.set(
+        () =>
+          t(sent ? "join.done.sent" : "join.done.queued", {
+            name: username,
+            email,
+            date: formatDate(deadline),
+          }),
         "ok",
       );
     });
@@ -229,7 +296,7 @@
 
   // ---------------------------------------------------------------- create
 
-  const createStatus = $("create-status");
+  const createStatus = makeStatus($("create-status"), "status");
   const CODE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"; // no look-alike characters
 
   function generateCode() {
@@ -257,15 +324,11 @@
     const budgetAmount = $("create-budget-amount").value.trim();
     const budgetCurrency = $("create-budget-currency").value.trim();
     if ((budgetAmount === "") !== (budgetCurrency === "")) {
-      setStatus(
-        createStatus,
-        "Enter both a budget amount and a currency, or leave both empty.",
-        "error",
-      );
+      createStatus.set(() => t("create.budgetBoth"), "error");
       return;
     }
     return withBusy(button, async () => {
-      setStatus(createStatus, "Creating group…");
+      createStatus.set(() => t("create.creating"));
       try {
         const code = await rpc("create_group", {
           p_name: $("create-name").value,
@@ -283,9 +346,9 @@
         $("result-code").textContent = code;
         $("create-result").hidden = false;
         form.reset();
-        setStatus(createStatus, "");
+        createStatus.set(null);
       } catch (error) {
-        setStatus(createStatus, error.message, "error");
+        createStatus.set(() => errorText(error), "error");
       }
     });
   });
@@ -294,22 +357,16 @@
     const input = $("share-link");
     try {
       await navigator.clipboard.writeText(input.value);
-      setStatus(createStatus, "Link copied.", "ok");
+      createStatus.set(() => t("create.copied"), "ok");
     } catch {
       input.select();
-      setStatus(createStatus, "Press Ctrl+C to copy the link.");
+      createStatus.set(() => t("create.copyManual"));
     }
   });
 
   // ---------------------------------------------------------------- confirm
 
-  const confirmStatus = $("confirm-status");
-
-  function showConfirmStatus(message, kind) {
-    confirmStatus.textContent = message;
-    confirmStatus.className = kind ? `notice ${kind}` : "notice";
-    confirmStatus.hidden = false;
-  }
+  const confirmStatus = makeStatus($("confirm-status"), "notice", true);
 
   async function confirmSignup(token) {
     // Drop the token from the address bar and history once it has been read.
@@ -317,24 +374,29 @@
     url.searchParams.delete("confirm");
     history.replaceState(null, "", url.toString());
 
-    showConfirmStatus("Confirming your email…");
+    confirmStatus.set(() => t("confirm.confirming"));
     try {
       const rows = await rpc("confirm_participant", { p_token: token });
       const group = Array.isArray(rows) ? rows[0] : null;
-      if (!group) throw new Error("Something went wrong. Please try again.");
-      showConfirmStatus(
-        `You're confirmed for "${group.name}". Names are drawn the morning after ` +
-          `${formatDate(group.signup_deadline)}, then we'll email you who you're gifting.`,
+      if (!group) throw appError("confirm.generic");
+      confirmStatus.set(
+        () => t("confirm.done", { name: group.name, date: formatDate(group.signup_deadline) }),
         "ok",
       );
     } catch (error) {
-      showConfirmStatus(error.message, "error");
+      confirmStatus.set(() => errorText(error), "error");
     }
   }
 
   // ---------------------------------------------------------------- start
 
   if (!configured) $("setup-warning").hidden = false;
+
+  // Redraw everything this file writes itself when the language is switched.
+  onChange(() => {
+    for (const status of statuses) status.render();
+    renderGroup();
+  });
 
   const tokenFromUrl = new URLSearchParams(window.location.search).get("confirm");
   if (tokenFromUrl) confirmSignup(tokenFromUrl);

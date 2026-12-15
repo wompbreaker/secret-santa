@@ -1,40 +1,42 @@
 :root {
-  --bg: #f5efe6;
-  --bg-glow: #fbe3cf;
-  --card: #fffaf3;
-  --text: #3b2a20;
-  --muted: #7a6558;
-  --border: #e3d5c4;
-  --accent: #b5532f;
-  --accent-hover: #9c4526;
+  --bg: #f4f9f5;
+  --bg-glow: #cde7d4;
+  --card: #ffffff;
+  --text: #1b2b21;
+  --muted: #4c6153;
+  --border: #d2e2d7;
+  --accent: #c8102e;
+  --accent-hover: #a50d25;
   --accent-text: #ffffff;
-  --pine: #2f6b45;
-  --ok-bg: #e4f1e5;
-  --ok-text: #1f5a33;
-  --error-bg: #fbe6df;
-  --error-text: #8c2a14;
+  --pine: #1f6b3a;
+  --ok-bg: #e1f2e6;
+  --ok-text: #1a5a30;
+  --error-bg: #fde6e8;
+  --error-text: #8f1022;
   --snow: #ffffff;
-  --shadow: 0 6px 24px rgba(91, 52, 28, .12);
+  --snow-shadow: rgba(60, 100, 80, .5);
+  --shadow: 0 6px 24px rgba(20, 60, 35, .12);
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #1f1611;
-    --bg-glow: #3a2216;
-    --card: #2b1f18;
-    --text: #f3e8dc;
-    --muted: #b9a695;
-    --border: #4a382c;
-    --accent: #d97757;
-    --accent-hover: #e48a6b;
-    --accent-text: #1f1611;
-    --pine: #6fb487;
-    --ok-bg: #1d3325;
-    --ok-text: #a9e0b6;
-    --error-bg: #432118;
-    --error-text: #ffb59f;
-    --snow: #f3e8dc;
+    --bg: #0e2217;
+    --bg-glow: #1d4a2f;
+    --card: #15301f;
+    --text: #eef6f0;
+    --muted: #a3bdac;
+    --border: #2b4c38;
+    --accent: #ef5b6d;
+    --accent-hover: #f57d8b;
+    --accent-text: #0e2217;
+    --pine: #6fc08a;
+    --ok-bg: #173a24;
+    --ok-text: #a9e6bb;
+    --error-bg: #45161d;
+    --error-text: #ffb3bc;
+    --snow: #eef6f0;
+    --snow-shadow: rgba(0, 0, 0, .35);
     --shadow: 0 6px 24px rgba(0, 0, 0, .4);
   }
 }
@@ -65,7 +67,7 @@ footer { margin-top: 2rem; font-size: .875rem; text-align: center; }
   height: 34px;
   margin: 0 0 .5rem;
   background:
-    radial-gradient(circle at 12px 18px, #e8743b 0 6px, transparent 7px) 0 0 / 96px 34px repeat-x,
+    radial-gradient(circle at 12px 18px, #d62839 0 6px, transparent 7px) 0 0 / 96px 34px repeat-x,
     radial-gradient(circle at 36px 20px, #f2b84b 0 6px, transparent 7px) 0 0 / 96px 34px repeat-x,
     radial-gradient(circle at 60px 18px, #3f8a58 0 6px, transparent 7px) 0 0 / 96px 34px repeat-x,
     radial-gradient(circle at 84px 20px, #f6e7c8 0 6px, transparent 7px) 0 0 / 96px 34px repeat-x;
@@ -97,7 +99,7 @@ footer { margin-top: 2rem; font-size: .875rem; text-align: center; }
   top: -2rem;
   color: var(--snow);
   opacity: .8;
-  text-shadow: 0 0 3px rgba(120, 90, 70, .45);
+  text-shadow: 0 0 3px var(--snow-shadow);
   animation: fall linear infinite;
   will-change: transform;
 }
@@ -109,6 +111,31 @@ footer { margin-top: 2rem; font-size: .875rem; text-align: center; }
 @media (prefers-reduced-motion: reduce) {
   .lights { animation: none; }
   .snow { display: none; }
+}
+
+/* Serbian / English switch in the top-right corner of the header. */
+.lang-toggle {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0;
+  margin: 0 0 .5rem;
+}
+.lang-toggle button {
+  padding: .25rem .7rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: .8125rem;
+  letter-spacing: .04em;
+}
+.lang-toggle button:first-child { border-radius: 999px 0 0 999px; }
+.lang-toggle button:last-child { border-radius: 0 999px 999px 0; border-left: 0; }
+.lang-toggle button:hover:not(:disabled) { background: var(--bg-glow); color: var(--text); }
+.lang-toggle button[aria-pressed="true"],
+.lang-toggle button[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .tabs { display: flex; gap: .25rem; margin: 1.5rem 0 0; }

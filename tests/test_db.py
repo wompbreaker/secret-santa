@@ -96,6 +96,33 @@ def test_pending_notifications_budget_is_parsed():
     assert notification.budget == "20 EUR"
 
 
+def test_pending_notifications_language_is_parsed_and_defaults_to_serbian():
+    row = {
+        "kind": "cancelled",
+        "ref_id": "r1",
+        "to_email": "a@example.com",
+        "to_name": "Ann",
+        "group_name": "Office",
+        "gift_date": "2026-12-23",
+        "receiver_name": None,
+    }
+    english, serbian, missing, null = make_db(
+        lambda r: httpx.Response(
+            200,
+            json=[
+                row | {"language": "en"},
+                row | {"language": "sr"},
+                row,
+                row | {"language": None},
+            ],
+        )
+    ).pending_notifications()
+    assert english.language == "en"
+    assert serbian.language == "sr"
+    assert missing.language == "sr"  # a database that predates the column
+    assert null.language == "sr"
+
+
 def test_errors_include_status_but_never_the_key():
     def handler(request):
         return httpx.Response(401, json={"message": "Invalid API key"})

@@ -6,10 +6,11 @@
 // recipient or any text. If anything fails, the Python draw job sends the same email
 // a few minutes later (it also runs when this function isn't deployed at all).
 //
-// The email text must stay identical to the "confirm" email in
-// src/secret_santa/mailer.py: tests/test_mailer.py checks that they haven't drifted.
-// It contains nothing typed in by whoever signed the address up, because the address
-// hasn't been verified yet.
+// The email is sent in the language the person picked on the site when they joined
+// (stored with the signup and returned by claim_confirmation: the caller can't choose it).
+// The texts must stay identical to the "confirm" emails in src/secret_santa/mailer.py:
+// tests/test_mailer.py checks that they haven't drifted. They contain nothing typed in
+// by whoever signed the address up, because the address hasn't been verified yet.
 //
 // Deploy without JWT verification (the site's publishable key isn't a JWT):
 //   supabase functions deploy send-confirmation --no-verify-jwt
@@ -44,18 +45,38 @@ function requireEnv(name: string): string {
   return value;
 }
 
-function confirmationEmail(siteUrl: string, token: string): { subject: string; text: string } {
+function confirmationEmail(
+  siteUrl: string,
+  token: string,
+  language: unknown,
+): { subject: string; text: string } {
   const link = `${siteUrl.replace(/\/+$/, "")}/?confirm=${encodeURIComponent(token)}`;
+  if (language === "en") {
+    return {
+      subject: "Confirm your Secret Santa signup",
+      text: [
+        "Hi,",
+        "",
+        "Someone signed up this email address for a Secret Santa group. If it was you, open this link to confirm, or you won't be included in the draw:",
+        "",
+        link,
+        "",
+        "If it wasn't you, ignore this email: you won't hear from us again about this signup.",
+        "",
+      ].join("\n"),
+    };
+  }
+  // Serbian (Latin script) is the default, also for anything unexpected.
   return {
-    subject: "Confirm your Secret Santa signup",
+    subject: "Potvrdite prijavu za Tajnog Deda Mraza",
     text: [
-      "Hi,",
+      "Zdravo,",
       "",
-      "Someone signed up this email address for a Secret Santa group. If it was you, open this link to confirm, or you won't be included in the draw:",
+      "Neko je prijavio ovu e-adresu za grupu Tajnog Deda Mraza. Ako ste to bili vi, otvorite ovaj link da potvrdite prijavu, inače nećete biti uključeni u izvlačenje:",
       "",
       link,
       "",
-      "If it wasn't you, ignore this email: you won't hear from us again about this signup.",
+      "Ako to niste bili vi, ignorišite ovu poruku: nećete više dobijati poruke o ovoj prijavi.",
       "",
     ].join("\n"),
   };
@@ -97,7 +118,11 @@ Deno.serve(async (request: Request): Promise<Response> => {
     // Already sent, already confirmed, or claimed by someone else: nothing to do.
     if (!claim) return reply(200, { sent: false });
 
-    const { subject, text } = confirmationEmail(requireEnv("SITE_URL"), claim.confirm_token);
+    const { subject, text } = confirmationEmail(
+      requireEnv("SITE_URL"),
+      claim.confirm_token,
+      claim.language,
+    );
     await sendMail(claim.email, subject, text);
 
     const marked = await db.rpc("mark_notified", { p_kind: "confirm", p_ref_id: participantId });
