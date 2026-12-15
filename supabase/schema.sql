@@ -119,6 +119,7 @@ revoke all on public.groups, public.participants, public.assignments
 
 -- The signature gained the optional budget, so the old function has to go first.
 drop function if exists public.create_group(text, text, date, date);
+drop function if exists public.create_group(text, text, date, date, numeric, text);
 create function public.create_group(
   p_name             text,
   p_code             text,
