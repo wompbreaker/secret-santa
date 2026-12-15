@@ -26,6 +26,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    # httpx logs every request URL at INFO; keep those out of (public) Actions logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     try:
         url = os.environ["SUPABASE_URL"]
