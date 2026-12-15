@@ -78,6 +78,22 @@ def test_pending_notifications_parsing():
     assert notifications[0].confirm_token is None
     assert notifications[1].kind == "confirm"
     assert notifications[1].confirm_token == "tok"
+    assert notifications[0].budget is None
+
+
+def test_pending_notifications_budget_is_parsed():
+    row = {
+        "kind": "assignment",
+        "ref_id": "r1",
+        "to_email": "a@example.com",
+        "to_name": "Ann",
+        "group_name": "Office",
+        "gift_date": "2026-12-23",
+        "receiver_name": "Bob",
+        "budget": "20 EUR",
+    }
+    (notification,) = make_db(lambda r: httpx.Response(200, json=[row])).pending_notifications()
+    assert notification.budget == "20 EUR"
 
 
 def test_errors_include_status_but_never_the_key():

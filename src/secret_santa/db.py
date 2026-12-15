@@ -82,6 +82,7 @@ class SupabaseDb:
                 gift_date=date.fromisoformat(r["gift_date"]),
                 receiver_name=r["receiver_name"],
                 confirm_token=r.get("confirm_token"),
+                budget=r.get("budget"),
             )
             for r in rows
         ]

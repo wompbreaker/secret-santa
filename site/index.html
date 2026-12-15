@@ -43,6 +43,8 @@
           <dl>
             <dt>Sign up until</dt><dd id="group-deadline"></dd>
             <dt>Gifts presented on</dt><dd id="group-gift-date"></dd>
+            <dt id="group-budget-label" hidden>Suggested budget</dt>
+            <dd id="group-budget" hidden></dd>
             <dt>Confirmed so far</dt><dd id="group-count"></dd>
           </dl>
           <form id="join-form" novalidate>
@@ -84,6 +86,18 @@
 
           <label for="create-gift-date">Gifts are presented on</label>
           <input id="create-gift-date" name="giftDate" type="date" required />
+
+          <label for="create-budget-amount">Budget <span class="optional">(optional)</span></label>
+          <div class="row">
+            <input id="create-budget-amount" name="budgetAmount" type="number" inputmode="decimal"
+                   min="0.01" max="99999999" step="0.01" placeholder="20"
+                   aria-describedby="budget-hint" />
+            <input id="create-budget-currency" name="budgetCurrency" maxlength="10"
+                   placeholder="EUR" autocomplete="off" aria-label="Budget currency"
+                   aria-describedby="budget-hint" class="currency" />
+          </div>
+          <p id="budget-hint" class="hint">A suggested spend per gift. Fill in both the amount and
+            the currency, or leave both empty.</p>
 
           <button type="submit">Create group</button>
         </form>

@@ -32,8 +32,26 @@ create table if not exists public.groups (
                      check (status in ('open', 'drawn', 'cancelled')),
   drawn_at         timestamptz,
   created_at       timestamptz not null default now(),
+  budget_amount    numeric(10, 2) check (budget_amount > 0),  -- optional gift budget
+  budget_currency  text check (char_length(budget_currency) between 1 and 10),
   check (gift_date >= signup_deadline)
 );
+
+-- Upgrade databases created before the optional budget existed.
+alter table public.groups
+  add column if not exists budget_amount numeric(10, 2) check (budget_amount > 0),
+  add column if not exists budget_currency text
+    check (char_length(budget_currency) between 1 and 10);
+do $$
+begin
+  if not exists (select 1 from pg_constraint
+                  where conrelid = 'public.groups'::regclass
+                    and conname = 'groups_budget_both_or_neither') then
+    alter table public.groups
+      add constraint groups_budget_both_or_neither
+      check ((budget_amount is null) = (budget_currency is null));
+  end if;
+end $$;
 
 create table if not exists public.participants (
   id                  uuid primary key default gen_random_uuid(),
@@ -87,11 +105,15 @@ revoke all on public.groups, public.participants, public.assignments
 -- Public RPCs (callable from the browser with the anon key)
 -- ---------------------------------------------------------------------------
 
-create or replace function public.create_group(
+-- The signature gained the optional budget, so the old function has to go first.
+drop function if exists public.create_group(text, text, date, date);
+create function public.create_group(
   p_name             text,
   p_code             text,
   p_signup_deadline  date,
-  p_gift_date        date
+  p_gift_date        date,
+  p_budget_amount    numeric default null,
+  p_budget_currency  text default null
 ) returns text
 language plpgsql
 security definer
@@ -101,6 +123,8 @@ declare
   v_name text := btrim(coalesce(p_name, ''));
   v_code text := lower(btrim(coalesce(p_code, '')));
   v_today date := (now() at time zone 'utc')::date;
+  v_currency text := nullif(btrim(regexp_replace(coalesce(p_budget_currency, ''),
+                                                  '\s+', ' ', 'g')), '');
 begin
   if char_length(v_name) not between 1 and 80 then
     raise exception 'Group name must be 1 to 80 characters.';
@@ -118,8 +142,21 @@ begin
     raise exception 'The gift date must be on or after the signup deadline.';
   end if;
 
-  insert into groups (name, code, signup_deadline, gift_date)
-  values (v_name, v_code, p_signup_deadline, p_gift_date);
+  if (p_budget_amount is null) <> (v_currency is null) then
+    raise exception 'Enter both a budget amount and a currency, or leave both empty.';
+  end if;
+  if p_budget_amount is not null
+     and (round(p_budget_amount, 2) <= 0 or p_budget_amount >= 100000000) then
+    raise exception 'The budget must be greater than 0 and less than 100,000,000.';
+  end if;
+  if char_length(v_currency) > 10 then
+    raise exception 'The currency must be 10 characters or fewer.';
+  end if;
+
+  insert into groups (name, code, signup_deadline, gift_date,
+                      budget_amount, budget_currency)
+  values (v_name, v_code, p_signup_deadline, p_gift_date,
+          round(p_budget_amount, 2), v_currency);
 
   return v_code;
 exception
@@ -130,13 +167,17 @@ $$;
 
 -- Returns nothing for an unknown code. Never exposes participant details.
 -- participant_count only counts confirmed participants.
-create or replace function public.get_group(p_code text)
+-- The return type gained the budget columns, so the old function has to go first.
+drop function if exists public.get_group(text);
+create function public.get_group(p_code text)
 returns table (
   name               text,
   signup_deadline    date,
   gift_date          date,
   status             text,
-  participant_count  integer
+  participant_count  integer,
+  budget_amount      numeric,
+  budget_currency    text
 )
 language sql
 stable
@@ -148,7 +189,9 @@ as $$
          g.gift_date,
          g.status,
          (select count(*)::integer from participants p
-           where p.group_id = g.id and p.confirmed_at is not null)
+           where p.group_id = g.id and p.confirmed_at is not null),
+         g.budget_amount,
+         g.budget_currency
   from groups g
   where g.code = lower(btrim(coalesce(p_code, '')));
 $$;
@@ -237,11 +280,12 @@ begin
 end;
 $$;
 
-revoke execute on function public.create_group(text, text, date, date) from public;
+revoke execute on function public.create_group(text, text, date, date, numeric, text) from public;
 revoke execute on function public.get_group(text) from public;
 revoke execute on function public.join_group(text, text, text) from public;
 revoke execute on function public.confirm_participant(text) from public;
-grant execute on function public.create_group(text, text, date, date) to anon, authenticated;
+grant execute on function public.create_group(text, text, date, date, numeric, text)
+  to anon, authenticated;
 grant execute on function public.get_group(text) to anon, authenticated;
 grant execute on function public.join_group(text, text, text) to anon, authenticated;
 grant execute on function public.confirm_participant(text) to anon, authenticated;
@@ -360,28 +404,32 @@ returns table (
   group_name     text,
   gift_date      date,
   receiver_name  text,
-  confirm_token  text
+  confirm_token  text,
+  budget         text
 )
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select 'confirm', p.id, p.email, p.username, g.name, g.gift_date, null, p.confirm_token
+  select 'confirm', p.id, p.email, p.username, g.name, g.gift_date, null, p.confirm_token, null
   from participants p
   join groups g on g.id = p.group_id
   where g.status = 'open' and p.confirmed_at is null and p.confirm_sent_at is null
     and coalesce(p.confirm_claimed_at, p.created_at) < now() - interval '2 minutes'
   union all
   select 'assignment', a.giver_id, giver.email, giver.username,
-         g.name, g.gift_date, receiver.username, null
+         g.name, g.gift_date, receiver.username, null,
+         case when g.budget_amount is not null
+              then trim_scale(g.budget_amount)::text || ' ' || g.budget_currency
+         end
   from assignments a
   join participants giver    on giver.id = a.giver_id
   join participants receiver on receiver.id = a.receiver_id
   join groups g              on g.id = giver.group_id
   where a.notified_at is null
   union all
-  select 'cancelled', p.id, p.email, p.username, g.name, g.gift_date, null, null
+  select 'cancelled', p.id, p.email, p.username, g.name, g.gift_date, null, null, null
   from participants p
   join groups g on g.id = p.group_id
   where g.status = 'cancelled' and p.confirmed_at is not null
