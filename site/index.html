@@ -7,9 +7,11 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
+    <div class="lights" aria-hidden="true"></div>
     <main>
       <header>
-        <h1><span aria-hidden="true">🎅</span> Secret Santa</h1>
+        <p class="tagline"><span aria-hidden="true">✨</span> Ho ho ho! <span aria-hidden="true">✨</span></p>
+        <h1><span aria-hidden="true">🎄</span> Secret Santa</h1>
         <p>Create a group or join one with its code. When signups close, everyone gets an email
           telling them who they are buying a gift for.</p>
       </header>
@@ -23,9 +25,9 @@
 
       <div class="tabs" role="tablist" aria-label="What would you like to do?">
         <button type="button" role="tab" id="tab-join" aria-controls="panel-join"
-                aria-selected="true">Join a group</button>
+                aria-selected="true"><span aria-hidden="true">🎁</span> Join a group</button>
         <button type="button" role="tab" id="tab-create" aria-controls="panel-create"
-                aria-selected="false" tabindex="-1">Create a group</button>
+                aria-selected="false" tabindex="-1"><span aria-hidden="true">⭐</span> Create a group</button>
       </div>
 
       <section id="panel-join" role="tabpanel" aria-labelledby="tab-join" class="card">
@@ -43,6 +45,8 @@
           <dl>
             <dt>Sign up until</dt><dd id="group-deadline"></dd>
             <dt>Gifts presented on</dt><dd id="group-gift-date"></dd>
+            <dt id="group-budget-label" hidden>Suggested budget</dt>
+            <dd id="group-budget" hidden></dd>
             <dt>Confirmed so far</dt><dd id="group-count"></dd>
           </dl>
           <form id="join-form" novalidate>
@@ -54,7 +58,7 @@
                    required />
             <p class="hint">We'll email you a link to confirm it, then who you're gifting.
               Other participants can't see it.</p>
-            <button type="submit">Join group</button>
+            <button type="submit"><span aria-hidden="true">🎁</span> Join group</button>
           </form>
         </div>
         <p id="join-status" class="status" role="status"></p>
@@ -85,7 +89,19 @@
           <label for="create-gift-date">Gifts are presented on</label>
           <input id="create-gift-date" name="giftDate" type="date" required />
 
-          <button type="submit">Create group</button>
+          <label for="create-budget-amount">Budget <span class="optional">(optional)</span></label>
+          <div class="row">
+            <input id="create-budget-amount" name="budgetAmount" type="number" inputmode="decimal"
+                   min="0.01" max="99999999" step="0.01" placeholder="20"
+                   aria-describedby="budget-hint" />
+            <input id="create-budget-currency" name="budgetCurrency" maxlength="10"
+                   placeholder="EUR" autocomplete="off" aria-label="Budget currency"
+                   aria-describedby="budget-hint" class="currency" />
+          </div>
+          <p id="budget-hint" class="hint">A suggested spend per gift. Fill in both the amount and
+            the currency, or leave both empty.</p>
+
+          <button type="submit"><span aria-hidden="true">🎄</span> Create group</button>
         </form>
 
         <div id="create-result" class="notice ok" hidden>
@@ -99,10 +115,11 @@
         <p id="create-status" class="status" role="status"></p>
       </section>
 
-      <footer><p>Free and open source. Names are drawn automatically once signups close.</p></footer>
+      <footer><p><span aria-hidden="true">❄️</span> Free and open source. Names are drawn automatically once signups close. Merry Christmas! <span aria-hidden="true">🎅</span></p></footer>
     </main>
 
     <script src="config.js"></script>
     <script src="app.js"></script>
+    <script src="snow.js" defer></script>
   </body>
 </html>

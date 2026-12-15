@@ -82,6 +82,12 @@
     });
   }
 
+  // (20, "EUR") -> "20 EUR", (12.5, "EUR") -> "12.5 EUR". Shown with textContent only.
+  function formatBudget(amount, currency) {
+    const value = Number(amount).toLocaleString(undefined, { maximumFractionDigits: 2 });
+    return `${value} ${currency}`;
+  }
+
   const todayUtc = () => new Date().toISOString().slice(0, 10);
 
   function todayLocal() {
@@ -156,6 +162,12 @@
       $("group-deadline").textContent = formatDate(group.signup_deadline);
       $("group-gift-date").textContent = formatDate(group.gift_date);
       $("group-count").textContent = String(group.participant_count);
+      const hasBudget = group.budget_amount != null && !!group.budget_currency;
+      $("group-budget").textContent = hasBudget
+        ? formatBudget(group.budget_amount, group.budget_currency)
+        : "";
+      $("group-budget-label").hidden = !hasBudget;
+      $("group-budget").hidden = !hasBudget;
       $("group-info").hidden = false;
 
       const open = group.status === "open" && todayUtc() <= group.signup_deadline;
@@ -242,6 +254,16 @@
     if (!form.reportValidity()) return;
     const button = event.submitter || form.querySelector("button[type=submit]");
     $("create-result").hidden = true;
+    const budgetAmount = $("create-budget-amount").value.trim();
+    const budgetCurrency = $("create-budget-currency").value.trim();
+    if ((budgetAmount === "") !== (budgetCurrency === "")) {
+      setStatus(
+        createStatus,
+        "Enter both a budget amount and a currency, or leave both empty.",
+        "error",
+      );
+      return;
+    }
     return withBusy(button, async () => {
       setStatus(createStatus, "Creating group…");
       try {
@@ -250,6 +272,8 @@
           p_code: $("create-code").value,
           p_signup_deadline: $("create-deadline").value,
           p_gift_date: $("create-gift-date").value,
+          p_budget_amount: budgetAmount === "" ? null : Number(budgetAmount),
+          p_budget_currency: budgetCurrency === "" ? null : budgetCurrency,
         });
         const link = new URL(window.location.href);
         link.search = "";

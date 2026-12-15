@@ -31,6 +31,21 @@ def test_assignment_email_names_receiver_and_date():
     assert "Wednesday, 23 December 2026" in body
 
 
+def test_assignment_email_includes_the_budget_when_there_is_one():
+    _, body = render(make(budget="20 EUR"), site_url=SITE)
+    assert "Suggested budget: 20 EUR\n" in body
+
+
+def test_assignment_email_without_a_budget_has_no_budget_line():
+    _, body = render(make(), site_url=SITE)
+    assert "budget" not in body.lower()
+
+
+def test_budget_stays_on_one_line():
+    _, body = render(make(budget="20\nBcc: x"), site_url=SITE)
+    assert "Suggested budget: 20 Bcc: x\n" in body
+
+
 def test_cancelled_email_does_not_mention_a_receiver():
     subject, body = render(make(kind="cancelled", receiver_name=None), site_url=SITE)
     assert "cancelled" in subject.lower()

@@ -2,7 +2,7 @@
 
 A tiny Secret Santa website for friends and colleagues, hosted for free.
 
-- **Create a group:** pick a name and a code, a signup deadline and the date the gifts are presented.
+- **Create a group:** pick a name and a code, a signup deadline and the date the gifts are presented. You can also set an optional suggested budget (an amount and a currency, e.g. `20 EUR`); it is shown to people who look the group up and included in their match email.
 - **Join a group:** enter the code, your name and your email, then click the confirmation link that gets emailed to you.
 - **After the deadline** everyone gets an email telling them who they are buying a gift for.
 
@@ -28,7 +28,7 @@ The deadline day is inclusive and uses **UTC**. Signups stay open all day, and t
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Open **SQL Editor**, paste in all of `supabase/schema.sql` and run it.
 
-   Already set up from an older version? Run the file again: it upgrades the database in place. Participants who joined before confirmation existed will get a confirmation email and must confirm before the draw.
+   Already set up from an older version? Run the file again: it upgrades the database in place (for example, it adds the optional group budget). Do this before the new site goes live, or creating a group will fail. Participants who joined before confirmation existed will get a confirmation email and must confirm before the draw.
 3. Under **Project Settings → API** copy the **Project URL**, the **anon / publishable key** and the **service_role / secret key**.
 
 ### 2. Website config

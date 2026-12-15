@@ -49,11 +49,14 @@ def render(notification: Notification, *, site_url: str) -> tuple[str, str]:
 
     if notification.kind == "assignment":
         subject = f"Your Secret Santa match for {group}"
+        budget = " ".join((notification.budget or "").split())
+        budget_line = f"Suggested budget: {budget}\n" if budget else ""
         body = (
             f"Hi {notification.to_name},\n\n"
             f'Signups for "{group}" are closed and the draw is done.\n\n'
             f"You are the Secret Santa for: {notification.receiver_name}\n\n"
             f"Gifts will be presented on {when}.\n"
+            f"{budget_line}"
             "Remember: keep it a secret!\n"
         )
     else:
