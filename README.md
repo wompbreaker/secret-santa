@@ -55,9 +55,21 @@ The job sends mail over any SMTP server. With Gmail: turn on 2-step verification
    - On the **Secrets** tab, add `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` and the five `SMTP_*` secrets above.
    - On the **Variables** tab, add `SITE_URL` set to your site's address, e.g. `https://<user>.github.io/<repo>/`. Confirmation links point there.
 
+If the *Deploy site* workflow ran before you switched Pages to GitHub Actions it will have failed. Re-run it from the **Actions** tab. Your site is then at `https://<user>.github.io/<repo>/`.
+
 ### 5. Instant confirmation emails (optional but recommended)
 
-Without this step confirmation emails still work, but they only arrive when the 15-minute job next runs. With it they arrive in seconds. Re-run `supabase/schema.sql` first (it adds what the function needs). Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then from this folder:
+Without this step confirmation emails still work, but they only arrive when the 15-minute job next runs. With it they arrive in seconds. Re-run `supabase/schema.sql` first (it adds what the function needs), then deploy the function from `supabase/functions/send-confirmation/index.ts` in either of these ways.
+
+**Option A: the Supabase dashboard (nothing to install)**
+
+1. **Edge Functions → Secrets:** add `SITE_URL` (the same address as the GitHub variable), `SMTP_HOST`, `SMTP_PORT` (use `465`, see below), `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`. Don't add any `SUPABASE_*` secrets: Supabase provides those to functions itself.
+2. **Edge Functions → Deploy a new function → Via Editor:** paste in the whole of `supabase/functions/send-confirmation/index.ts` and name the function exactly `send-confirmation`. The site calls it by that name. Click **Deploy**.
+3. Open the function's settings and switch **Verify JWT** off (see below).
+
+**Option B: the Supabase CLI**
+
+Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then from this folder:
 
 ```bash
 supabase login
@@ -67,9 +79,20 @@ supabase secrets set SITE_URL=https://<user>.github.io/<repo>/ \
 supabase functions deploy send-confirmation --no-verify-jwt
 ```
 
-Use the same SMTP values as the GitHub secrets, but with port `465`: as far as I know Supabase blocks outgoing SMTP on ports 25 and 587 from Edge Functions. `--no-verify-jwt` is needed because the site's publishable key isn't a JWT. The function only ever mails the address stored with a signup, and only once, so it needs no other authentication. If you change the SMTP settings later, set the secrets again in both places.
+**Notes for both**
 
-If the *Deploy site* workflow ran before you switched Pages to GitHub Actions it will have failed. Re-run it from the **Actions** tab. Your site is then at `https://<user>.github.io/<repo>/`.
+- Use the same SMTP values as the GitHub secrets, but with port `465`: as far as I know Supabase blocks outgoing SMTP on ports 25 and 587 from Edge Functions.
+- Verify JWT must be off (`--no-verify-jwt` in the CLI). The site's publishable key isn't a JWT, so with it on, every request is rejected and confirmation emails fall back to the 15-minute job. The function only ever mails the address stored with a signup, and only once, so it needs no other authentication.
+- Check that it's live (this sends no email):
+
+  ```bash
+  curl -X POST https://<your project ref>.supabase.co/functions/v1/send-confirmation \
+    -H 'content-type: application/json' \
+    -d '{"participant_id":"00000000-0000-0000-0000-000000000000"}'
+  ```
+
+  `{"sent":false}` means the function is up and reaches the database. `401` means Verify JWT is still on, and `404` means the function name is wrong. To test the SMTP settings, join a group with your own address: the email should arrive within seconds.
+- If you change the SMTP settings later, update them in both places: the GitHub secrets and the Supabase function secrets. The function can't read the GitHub ones.
 
 ## Trying it out
 
