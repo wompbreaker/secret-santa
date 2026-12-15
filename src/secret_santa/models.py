@@ -1,0 +1,34 @@
+"""Plain data types shared by the database client, runner and mailer."""
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+NotificationKind = Literal["assignment", "cancelled"]
+
+
+@dataclass(frozen=True)
+class Group:
+    id: str
+    name: str
+    gift_date: date
+
+
+@dataclass(frozen=True)
+class Participant:
+    id: str
+    username: str
+    email: str
+
+
+@dataclass(frozen=True)
+class Notification:
+    """One email that still has to be sent."""
+
+    kind: NotificationKind
+    ref_id: str  # giver id for "assignment", participant id for "cancelled"
+    to_email: str
+    to_name: str
+    group_name: str
+    gift_date: date
+    receiver_name: str | None  # only set for "assignment"
