@@ -1,7 +1,8 @@
 name: Draw and email
 
-# Every 15 minutes: email confirmation links to new participants. From 06:00 UTC the
-# morning after a group's signup deadline: draw names and email everyone their match.
+# Every 15 minutes: email confirmation links the send-confirmation Edge Function didn't
+# send (it normally does, right after signup). From 06:00 UTC the morning after a
+# group's signup deadline: draw names and email everyone their match.
 # Safe to re-run: already drawn groups and already sent emails are skipped, and
 # emails that failed are retried.
 on:

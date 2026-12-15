@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -67,6 +68,18 @@ def test_confirm_email_contains_nothing_the_signup_typed_in():
 def test_confirm_link_escapes_the_token():
     _, body = render(confirm(confirm_token="a&b=c d"), site_url=SITE)
     assert "?confirm=a%26b%3Dc%20d" in body
+
+
+def test_edge_function_sends_the_same_confirmation_email():
+    # supabase/functions/send-confirmation/index.ts has its own copy of this email.
+    source = (
+        Path(__file__).parents[1] / "supabase/functions/send-confirmation/index.ts"
+    ).read_text()
+    subject, body = render(confirm(confirm_token="tok-123"), site_url=SITE)
+    assert f'"{subject}"' in source
+    for line in body.splitlines():
+        if line and "?confirm=" not in line:
+            assert f'"{line}"' in source, line
 
 
 def test_confirm_without_token_is_an_error():

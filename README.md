@@ -14,11 +14,12 @@ GitHub Pages can only serve static files, so three free services share the work:
 |---|---|---|
 | Website | `site/` on GitHub Pages | Plain HTML/JS forms to create and join groups |
 | Database | Supabase (free plan) | Stores groups and participants. `supabase/schema.sql` locks it down so the browser can only call four functions and can never read emails |
-| Draw + email | `src/secret_santa/`, run every 15 minutes by GitHub Actions | Emails confirmation links, draws names for groups whose deadline has passed, and sends the emails over SMTP |
+| Confirmation email | `supabase/functions/send-confirmation`, an Edge Function | Emails the confirmation link right after someone joins |
+| Draw + email | `src/secret_santa/`, run every 15 minutes by GitHub Actions | Draws names for groups whose deadline has passed, sends the match emails over SMTP, and sends any confirmation links the function didn't |
 
 The deadline day is inclusive and uses **UTC**. Signups stay open all day, and the draw runs at 06:00 UTC the next morning. A group with fewer than 3 confirmed people is cancelled and its participants are told.
 
-**Email confirmation.** Joining only counts once the participant opens the link in a confirmation email, which arrives within about 15 minutes. That email has fixed text: it never contains anything typed in by whoever signed the address up. People who never confirm aren't drawn and get no other email, so nobody can use the site to send mail to addresses they don't own. Confirming works until the draw at 06:00 UTC, so people who join late on the deadline day still have time.
+**Email confirmation.** Joining only counts once the participant opens the link in a confirmation email. It is sent within seconds by a Supabase Edge Function; if that function is down or not deployed, the job below sends it within about 15 minutes instead. That email has fixed text: it never contains anything typed in by whoever signed the address up. People who never confirm aren't drawn and get no other email, so nobody can use the site to send mail to addresses they don't own. Confirming works until the draw at 06:00 UTC, so people who join late on the deadline day still have time.
 
 ## Setup (one time, about 15 minutes)
 
@@ -41,7 +42,7 @@ The job sends mail over any SMTP server. With Gmail: turn on 2-step verification
 | Secret | Gmail value |
 |---|---|
 | `SMTP_HOST` | `smtp.gmail.com` |
-| `SMTP_PORT` | `465` (or `587`) |
+| `SMTP_PORT` | `465` (the Edge Function can't use `587`, see step 5) |
 | `SMTP_USER` | your Gmail address |
 | `SMTP_PASSWORD` | the app password |
 | `SMTP_FROM` | your Gmail address, or `Secret Santa <you@gmail.com>` |
@@ -53,6 +54,20 @@ The job sends mail over any SMTP server. With Gmail: turn on 2-step verification
 3. **Settings → Secrets and variables → Actions**:
    - On the **Secrets** tab, add `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` and the five `SMTP_*` secrets above.
    - On the **Variables** tab, add `SITE_URL` set to your site's address, e.g. `https://<user>.github.io/<repo>/`. Confirmation links point there.
+
+### 5. Instant confirmation emails (optional but recommended)
+
+Without this step confirmation emails still work, but they only arrive when the 15-minute job next runs. With it they arrive in seconds. Re-run `supabase/schema.sql` first (it adds what the function needs). Install the [Supabase CLI](https://supabase.com/docs/guides/cli), then from this folder:
+
+```bash
+supabase login
+supabase link --project-ref <your project ref>
+supabase secrets set SITE_URL=https://<user>.github.io/<repo>/ \
+  SMTP_HOST=... SMTP_PORT=465 SMTP_USER=... SMTP_PASSWORD=... SMTP_FROM=...
+supabase functions deploy send-confirmation --no-verify-jwt
+```
+
+Use the same SMTP values as the GitHub secrets, but with port `465`: as far as I know Supabase blocks outgoing SMTP on ports 25 and 587 from Edge Functions. `--no-verify-jwt` is needed because the site's publishable key isn't a JWT. The function only ever mails the address stored with a signup, and only once, so it needs no other authentication. If you change the SMTP settings later, set the secrets again in both places.
 
 If the *Deploy site* workflow ran before you switched Pages to GitHub Actions it will have failed. Re-run it from the **Actions** tab. Your site is then at `https://<user>.github.io/<repo>/`.
 
@@ -87,6 +102,6 @@ python -m http.server -d site   # preview the site at http://localhost:8000
 - **Privacy:** emails and who-drew-whom are only readable with the service key. The Actions logs of a public repo are public, so the job never logs names or addresses.
 - **The group code is the only thing protecting a group.** Use a hard-to-guess one (the *Generate* button does). There's no rate limiting on the free setup, so this is built for friendly groups, not for the open internet.
 - **Spam:** mail sent through a personal Gmail account can land in spam. Tell people to check.
-- **Actions minutes:** the job runs every 15 minutes so confirmation emails arrive quickly. That's free on a public repository. On a private one it would use up the free minutes, so lower the schedule there.
+- **Actions minutes:** the job runs every 15 minutes to send confirmation emails the Edge Function couldn't. That's free on a public repository. On a private one it would use up the free minutes, so lower the schedule there.
 - **Inactivity:** GitHub pauses scheduled workflows after 60 days without repo activity, and Supabase's free plan pauses a project after about a week with no traffic. The daily job's requests should count as activity for Supabase, but check your project's dashboard if it ever shows as paused. Before an event, trigger the workflow by hand if the schedule has been paused.
 - **Changing the draw time:** change `DRAW_HOUR_UTC` in `src/secret_santa/runner.py`. The `cron` line in `.github/workflows/draw.yml` sets how often the job checks for work.

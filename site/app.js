@@ -39,6 +39,30 @@
     return data;
   }
 
+  // Asks the send-confirmation Edge Function to email the confirmation link now.
+  // Resolves to true if the email went out. Any failure (function not deployed, SMTP
+  // down, slow network) resolves to false: the draw job sends the email a few minutes
+  // later anyway, so the signup itself is never affected.
+  async function sendConfirmationNow(participantId) {
+    if (typeof participantId !== "string") return false;
+    try {
+      const response = await fetch(
+        `${config.supabaseUrl.replace(/\/+$/, "")}/functions/v1/send-confirmation`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ participant_id: participantId }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (!response.ok) return false;
+      const result = await response.json();
+      return result.sent === true;
+    } catch {
+      return false;
+    }
+  }
+
   // ---------------------------------------------------------------- helpers
 
   function setStatus(element, message, kind) {
@@ -164,18 +188,27 @@
     const button = event.submitter || form.querySelector("button");
     return withBusy(button, async () => {
       setStatus(joinStatus, "Joining…");
+      let participantId;
       try {
-        await rpc("join_group", { p_code: currentCode, p_username: username, p_email: email });
+        participantId = await rpc("join_group", {
+          p_code: currentCode,
+          p_username: username,
+          p_email: email,
+        });
       } catch (error) {
         setStatus(joinStatus, error.message, "error");
         return;
       }
+      setStatus(joinStatus, "Sending your confirmation email…");
+      const sent = await sendConfirmationNow(participantId);
       form.reset();
       $("join-form").hidden = true;
+      const arrival = sent
+        ? `We've sent a confirmation link to ${email}: check your inbox, and your spam folder if it isn't there. `
+        : `We're sending a confirmation link to ${email}. It should arrive within about 15 minutes. `;
       setStatus(
         joinStatus,
-        `Almost done, ${username}! We're sending a confirmation link to ${email}. ` +
-          "It can take up to half an hour to arrive. Open it to be included in the draw. " +
+        `Almost done, ${username}! ${arrival}Open it to be included in the draw. ` +
           `Signups close at the end of ${formatDate(currentDeadline)} (UTC).`,
         "ok",
       );
